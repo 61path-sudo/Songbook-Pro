@@ -3896,37 +3896,20 @@ pageMap.artistFooterPages.set(artist, currentPage);
             pdf.line(4, 20, pageWidth - 4, 20);
             pdf.setLineWidth(0.2);
             
-            // Disegna ogni elemento (lettera separatrice o canzone) nella posizione già calcolata
+            // Disegna ogni canzone nella posizione già calcolata
             positions.forEach(pos => {
-                pdf.setPage(listStartPage + pos.pageOffset);
-                
-                if (pos.type === 'letter') {
-                    // Banda grigia con la lettera, stesso stile di Fullscreen.
-                    // Parte poco sopra alla base del testo (non troppo in alto,
-                    // altrimenti si sovrappone alla riga precedente) e occupa
-                    // tutta l'altezza di riga assegnata a questo elemento.
-                    pdf.setFillColor(204, 204, 204);
-                    pdf.rect(pos.x, pos.y - 5, colWidth - 6, pos.rowHeight - 2, 'F');
-                    pdf.setFont('times', 'bold');
-                    pdf.setFontSize(14);
-                    pdf.setTextColor(0, 0, 0);
-                    pdf.text(pos.letter, pos.x + 2, pos.y);
-                    return;
-                }
-                
                 const s = songs.find(sg => sg.id === pos.songId);
                 if (!s) return;
+                pdf.setPage(listStartPage + pos.pageOffset);
                 
-                const textX = pos.x + 2;   // piccolo spazio rispetto alla lineetta a sinistra
-                const availableTitleWidth = colWidth - 10;
+                const availableTitleWidth = colWidth - 8;
                 
-                // Titolo (normale, come in Fullscreen): si riduce fino a un minimo,
-                // oltre il quale viene troncato con i puntini di sospensione invece
-                // di rimpicciolire ulteriormente (per non diventare illeggibile o
-                // sforare in colonna)
+                // Titolo in grassetto: si riduce fino a un minimo, oltre il quale
+                // viene troncato con i puntini di sospensione invece di rimpicciolire
+                // ulteriormente (per non diventare illeggibile o sforare in colonna)
                 const minTitleFontSize = 10;
                 let titleFontSize = 14;
-                pdf.setFont('times', 'normal');
+                pdf.setFont('times', 'bold');
                 pdf.setFontSize(titleFontSize);
                 pdf.setTextColor(0, 0, 0);
                 let titleText = s.title.toUpperCase();
@@ -3942,7 +3925,7 @@ pageMap.artistFooterPages.set(artist, currentPage);
                         titleText = titleText + '...';
                     }
                 }
-                pdf.text(titleText, textX, pos.y);
+                pdf.text(titleText, pos.x, pos.y);
                 
                 // Cantante sotto, in grigio (stessa logica: riduzione poi troncamento)
                 const minArtistFontSize = 8;
@@ -3963,21 +3946,29 @@ pageMap.artistFooterPages.set(artist, currentPage);
                         artistText = artistText + '...';
                     }
                 }
-                pdf.text(artistText, textX, pos.y + 5);
+                pdf.text(artistText, pos.x, pos.y + 5);
                 pdf.setTextColor(0, 0, 0);
                 
-                // Lineetta a sinistra della riga (come il "border-left" di ogni
-                // canzone in Fullscreen), non un'unica linea centrale tra le colonne.
-                // +0.25 orizzontale: uno stroke di spessore 0.5mm è centrato sulla
-                // coordinata, quindi senza questo spostamento il suo bordo sinistro
-                // risulta leggermente più a sinistra del bordo netto della banda
-                // (che invece è un riempimento, non uno stroke). +2 in fondo: fa sì
-                // che tocchi la banda successiva invece di fermarsi 2mm prima.
+                // Linea separatrice sotto la voce
                 pdf.setDrawColor(204, 204, 204);
-                pdf.setLineWidth(0.5);
-                pdf.line(pos.x + 0.25, pos.y - 7, pos.x + 0.25, pos.y - 7 + pos.rowHeight + 2);
+                pdf.setLineWidth(0.2);
+                pdf.line(pos.x, pos.y + 7, pos.x + colWidth - 6, pos.y + 7);
                 pdf.setDrawColor(0, 0, 0);
             });
+            
+            // Linea verticale divisoria tra le 2 colonne: si ferma all'ultima riga
+            // effettivamente presente su quella pagina, non arriva fino in fondo.
+            for (let i = 0; i < totalPages; i++) {
+                pdf.setPage(listStartPage + i);
+                const sy = (i === 0) ? startYFirst : startYOther;
+                const itemsOnThisPage = positions.filter(p => p.pageOffset === i);
+                if (itemsOnThisPage.length === 0) continue;
+                const lineEndY = Math.max(...itemsOnThisPage.map(p => p.y)) + 7;
+                pdf.setDrawColor(204, 204, 204);
+                pdf.setLineWidth(0.3);
+                pdf.line(marginLR + colWidth - 3, sy - 6, marginLR + colWidth - 3, lineEndY);
+                pdf.setDrawColor(0, 0, 0);
+            }
             
             // Footer ("Torna ad Elenco cantanti" / "Torna a Preferiti") SOLO sull'ultima
             // pagina fisica della lista, come per il footer delle canzoni: indica la fine
@@ -4013,78 +4004,25 @@ pageMap.artistFooterPages.set(artist, currentPage);
 }
 
 // Footer delle pagine elenco Preferiti: "Torna ad Elenco cantanti" | "Torna a Preferiti"
-// Ordina un elenco di songId per titolo canzone (usato nelle liste Preferiti).
-// Ignora simboli iniziali (es. l'apostrofo di "'O SARRACINO"), maiuscolo, e
-// toglie gli accenti — così l'ordine coincide con la lettera mostrata nella
-// banda separatrice (che fa la stessa pulizia). Confronto diretto (non con
-// localeCompare/regole di collazione della lingua): con liste che mescolano
-// titoli che iniziano per numero e per lettera, localeCompare può produrre un
-// ordinamento incoerente che poi "salta indietro" a metà lista; un confronto
-// diretto sulle stringhe pulite è sempre stabile e coerente.
+// Ordina un elenco di songId per titolo canzone (usato nelle liste Preferiti)
 function sortSongIdsByTitle(ids, songs) {
-    const cleanForSort = (title) => title
-        .toUpperCase()
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .replace(/^[^A-Z0-9]+/, '');
-    
-    // Precalcola la chiave di ordinamento per ogni id valido, scartando gli id
-    // che non trovano una canzone corrispondente (evita che un confronto "vuoto"
-    // corrompa l'ordinamento lasciando quell'elemento nella sua posizione originale)
-    const items = [];
-    ids.forEach(id => {
-        const s = songs.find(sg => sg.id === id);
-        if (s) items.push({ id, key: cleanForSort(s.title) });
+    return [...ids].sort((a, b) => {
+        const sa = songs.find(sg => sg.id === a);
+        const sb = songs.find(sg => sg.id === b);
+        if (!sa || !sb) return 0;
+        return sa.title.localeCompare(sb.title, 'it', { sensitivity: 'base' });
     });
-    
-    // ✅ Merge sort scritto a mano, invece di affidarsi al sort nativo del
-    // motore JavaScript: su alcuni dispositivi/browser, con array di questa
-    // dimensione, l'ordinamento nativo può risultare in due blocchi ordinati
-    // separatamente e poi accostati invece che in un unico elenco ordinato
-    // (esattamente il sintomo "la lista ricomincia a metà" osservato). Un
-    // merge sort scritto esplicitamente è garantito corretto in ogni caso.
-    function mergeSort(arr) {
-        if (arr.length <= 1) return arr;
-        const mid = Math.floor(arr.length / 2);
-        const left = mergeSort(arr.slice(0, mid));
-        const right = mergeSort(arr.slice(mid));
-        const merged = [];
-        let i = 0, j = 0;
-        while (i < left.length && j < right.length) {
-            if (left[i].key <= right[j].key) {
-                merged.push(left[i]);
-                i++;
-            } else {
-                merged.push(right[j]);
-                j++;
-            }
-        }
-        while (i < left.length) { merged.push(left[i]); i++; }
-        while (j < right.length) { merged.push(right[j]); j++; }
-        return merged;
-    }
-    
-    return mergeSort(items).map(item => item.id);
 }
 
-// Estrae la prima lettera ignorando simboli non alfabetici (stessa logica di Fullscreen).
-// Rimuove anche gli accenti (È→E, À→A, ecc.) così lettere accentate e non
-// finiscono nello stesso gruppo, invece di alternarsi come gruppi separati.
-function getPreferitiFirstLetter(title) {
-    const cleaned = title.replace(/^[^a-zA-ZÀ-ÿ0-9]+/, '');
-    const letter = (cleaned.charAt(0) || title.charAt(0)).toUpperCase();
-    return letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-}
-
-// Calcola la posizione (pagina/colonna/coordinate) di ogni canzone (e delle
-// lettere separatrici, come in Fullscreen) nell'elenco Preferiti, un'unica
-// volta: sia il disegno che i link usano ESATTAMENTE questo stesso risultato,
-// quindi non possono più disallinearsi tra loro.
+// Calcola la posizione (pagina/colonna/coordinate) di ogni canzone nell'elenco
+// Preferiti, un'unica volta: sia il disegno che i link usano ESATTAMENTE questo
+// stesso risultato, quindi non possono più disallinearsi tra loro.
 // Usa tutto lo spazio disponibile ("generoso") su ogni pagina TRANNE l'ultima,
 // dove riserva spazio per il footer — invece di togliere spazio ovunque.
 function computePreferitiLayout(songIds, songs, marginLR, margin, pageHeight, contentWidth) {
     const numCols = 2;
     const colWidth = contentWidth / numCols;
-    const itemHeight = 12;                     // titolo + cantante + separatore (uguale per le lettere)
+    const itemHeight = 12;                     // titolo + cantante + separatore
     const startYFirst = margin + 25;           // prima pagina: sotto al titolo
     const startYOther = margin + 3;            // pagine di continuazione (senza titolo, poco margine sopra)
     const bottomLimitGenerous = pageHeight - 5;             // pagine senza footer: bordo quasi al margine fisico
@@ -4092,32 +4030,18 @@ function computePreferitiLayout(songIds, songs, marginLR, margin, pageHeight, co
     
     const validSongs = songIds.map(id => songs.find(sg => sg.id === id)).filter(Boolean);
     
-    // Costruisce la lista di elementi: una lettera separatrice ogni volta che
-    // cambia l'iniziale del titolo (i brani arrivano già ordinati per titolo)
-    const items = [];
-    let lastLetter = '';
-    validSongs.forEach(s => {
-        const letter = getPreferitiFirstLetter(s.title);
-        if (letter !== lastLetter) {
-            items.push({ type: 'letter', letter });
-            lastLetter = letter;
-        }
-        items.push({ type: 'song', songId: s.id });
-    });
-    
     function place(lastPageGuess) {
         const positions = [];
         let pageOffset = 0;
         let col = 0;
         let y = startYFirst;
         
-        for (let i = 0; i < items.length; i++) {
-            const item = items[i];
+        validSongs.forEach(s => {
             const startY = (pageOffset === 0) ? startYFirst : startYOther;
             const isLastPage = (pageOffset === lastPageGuess);
             const bottomLimit = isLastPage ? bottomLimitReserved : bottomLimitGenerous;
             
-            const advanceColumn = () => {
+            if (y + itemHeight > bottomLimit) {
                 col++;
                 y = startY;
                 if (col >= numCols) {
@@ -4125,31 +4049,11 @@ function computePreferitiLayout(songIds, songs, marginLR, margin, pageHeight, co
                     col = 0;
                     y = startYOther;
                 }
-            };
-            
-            if (y + itemHeight > bottomLimit) {
-                advanceColumn();
             }
             
-            // Evita di lasciare una lettera separatrice da sola a fine colonna,
-            // senza almeno una canzone subito sotto (stesso accorgimento di Fullscreen)
-            if (item.type === 'letter' && i + 1 < items.length) {
-                if (y + itemHeight * 2 > bottomLimit) {
-                    advanceColumn();
-                }
-            }
-            
-            positions.push({
-                type: item.type,
-                letter: item.letter,
-                songId: item.songId,
-                pageOffset, col,
-                x: marginLR + col * colWidth,
-                y,
-                rowHeight: itemHeight
-            });
+            positions.push({ songId: s.id, pageOffset, col, x: marginLR + col * colWidth, y, rowHeight: itemHeight });
             y += itemHeight;
-        }
+        });
         
         return { positions, lastPageIndex: pageOffset };
     }
@@ -4171,44 +4075,27 @@ function computePreferitiLayout(songIds, songs, marginLR, margin, pageHeight, co
     // (cioè non l'ultima usata, dove la lista finisce naturalmente) viene
     // ridistribuita in modo che l'ultimo elemento tocchi esattamente il fondo
     // disponibile, invece di lasciare uno spazio residuo in basso.
-    // La spaziatura viene calcolata una volta per PAGINA (non per colonna): se
-    // una colonna ha una lettera separatrice in più dell'altra, usando una
-    // spaziatura diversa per ciascuna le righe delle due colonne si sfalsano
-    // visivamente. Usando la stessa spaziatura (quella più stretta tra le due,
-    // per sicurezza) restano allineate.
     const lastItem = positions[positions.length - 1];
     if (lastItem) {
         const lastKey = `${lastItem.pageOffset}-${lastItem.col}`;
-        const groupsByColumn = new Map(); // "pagina-colonna" -> indici in positions
+        const groups = new Map(); // "pagina-colonna" -> indici in positions
         positions.forEach((p, idx) => {
             const key = `${p.pageOffset}-${p.col}`;
-            if (!groupsByColumn.has(key)) groupsByColumn.set(key, []);
-            groupsByColumn.get(key).push(idx);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(idx);
         });
         
-        // Raggruppa per pagina le colonne che vanno stirate (tutte tranne l'ultima)
-        const columnsByPage = new Map(); // pageOffset -> [ [indices colonna0], [indices colonna1], ... ]
-        groupsByColumn.forEach((indices, key) => {
+        groups.forEach((indices, key) => {
             if (key === lastKey) return; // l'ultima colonna resta con spaziatura normale
-            const pageOffset = positions[indices[0]].pageOffset;
-            if (!columnsByPage.has(pageOffset)) columnsByPage.set(pageOffset, []);
-            columnsByPage.get(pageOffset).push(indices);
-        });
-        
-        columnsByPage.forEach((columns, pageOffset) => {
-            const startY = (pageOffset === 0) ? startYFirst : startYOther;
-            const isLastPage = (pageOffset === totalPages - 1);
+            const first = positions[indices[0]];
+            const startY = (first.pageOffset === 0) ? startYFirst : startYOther;
+            const isLastPage = (first.pageOffset === totalPages - 1);
             const bottomLimit = isLastPage ? bottomLimitReserved : bottomLimitGenerous;
-            
-            // Spaziatura più stretta tra tutte le colonne di questa pagina:
-            // garantisce che nessuna colonna sfori, e le allinea tutte uguali
-            const spacing = Math.min(...columns.map(indices => (bottomLimit - startY) / indices.length));
-            
-            columns.forEach(indices => {
-                indices.forEach((idx, i) => {
-                    positions[idx].y = startY + i * spacing;
-                    positions[idx].rowHeight = spacing;
-                });
+            const count = indices.length;
+            const spacing = (bottomLimit - startY) / count;
+            indices.forEach((idx, i) => {
+                positions[idx].y = startY + i * spacing;
+                positions[idx].rowHeight = spacing;
             });
         });
     }
@@ -4329,7 +4216,6 @@ function addLinksToPreferiti(pdf, pageMap, pageWidth, pageHeight, margin, conten
         const layout = computePreferitiLayout(songIds, songs, marginLR, margin, pageHeight, contentWidth);
         
         layout.positions.forEach(pos => {
-            if (pos.type !== 'song') return;  // salta le lettere separatrici, non cliccabili
             const songPage = pageMap.songs.get(pos.songId);
             if (!songPage) return;
             pdf.setPage(startPage + pos.pageOffset);
