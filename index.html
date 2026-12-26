@@ -368,18 +368,9 @@ body.dark-mode .fullscreen-active .artist-item {
     display: flex;
     align-items: center;
     overflow: hidden;
+    text-overflow: clip;
     flex-shrink: 0;
     flex-grow: 0;
-}
-
-/* ✅ text-overflow non ha effetto su un contenitore flex (.artist-item lo è):
-   va applicato al testo interno perché i puntini di sospensione funzionino. */
-.artist-item .artist-link {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 100%;
 }
 
 /* Previeni selezione testo durante swipe in fullscreen */
@@ -1102,13 +1093,6 @@ body.dark-mode #empty-trash-btn:disabled {
 
 /* iPhone e schermi piccoli (max 768px) */
 @media screen and (max-width: 768px) {
-    /* Su iPhone non serve scegliere il formato in Performance (si usa solo
-       Fullscreen per consultare): nascosti solo qui, restano visibili e
-       funzionanti su iPad/Mac. */
-    .format-selector {
-        display: none !important;
-    }
-    
     /* Header più compatto */
     .header {
         padding: 15px 10px;
@@ -1241,39 +1225,19 @@ body.dark-mode #empty-trash-btn:disabled {
     
     /* Pagine Performance */
     .page {
-        padding: 4px !important;
-        width: calc(100vw - 8px) !important;
-        max-width: calc(100vw - 8px) !important;
-    }
-    
-    /* ✅ Fullscreen ha una regola SEPARATA e più specifica (.fullscreen-active
-       .page) che altrimenti vince su quella qui sopra: qui il padding
-       orizzontale era 30px per lato (60px totali), pensato per iPad. */
-    .fullscreen-active .page {
-        padding: 8px 8px !important;
+        padding: 15px !important;
     }
     
     /* Indice cantanti: 2 colonne invece di 3 */
     .artist-columns {
         grid-template-columns: repeat(2, 1fr) !important;
-        column-gap: 8px !important;
+        column-gap: 15px !important;
     }
     
     .artist-item {
         font-size: 12pt !important;
         height: 32px !important;
         line-height: 32px !important;
-    }
-    
-    /* ✅ Righe più compatte anche in Fullscreen: senza questa regola, la
-       regola specifica ".fullscreen-active .artist-item" (più specifica)
-       sovrascriveva sempre l'altezza a 37px anche su schermi stretti. */
-    .fullscreen-active .artist-item {
-        font-size: 12pt !important;
-        height: 24px !important;
-        line-height: 24px !important;
-        min-height: 24px !important;
-        max-height: 24px !important;
     }
     
     /* Testo canzoni più piccolo */
@@ -1808,24 +1772,11 @@ body.dark-mode .piano-key.black {
         // Funzioni gestione pagine
         function getPageDimensions() {
             const mmToPx = 3.7795;
-            let width, height;
             if (pageFormat === 'A5') {
-                width = 148 * mmToPx; height = 210 * mmToPx;
+                return { width: 148 * mmToPx, height: 210 * mmToPx };
             } else {
-                width = 210 * mmToPx; height = 297 * mmToPx;
+                return { width: 210 * mmToPx, height: 297 * mmToPx };
             }
-            // ✅ Su schermi stretti (iPhone), la pagina viene resa responsive via
-            // CSS per stare nello schermo (vedi media query .page): la larghezza
-            // REALMENTE disponibile è quella dello schermo, non quella "fisica"
-            // A4/A5 in mm. Se non aggiornassimo anche qui, tutti i calcoli a
-            // valle (dimensione font, quanto testo entra per riga/pagina)
-            // continuerebbero a ragionare su una larghezza più larga di quella
-            // vera, facendo uscire il testo dalla colonna.
-            const mobilePageMargin = 16; // margine orizzontale reale (padding pagina, sia Performance che Fullscreen)
-            if (window.innerWidth <= 768 && (window.innerWidth - mobilePageMargin) < width) {
-                width = window.innerWidth - mobilePageMargin;
-            }
-            return { width, height };
         }
 
 // Funzione UNIFICATA per calcolare pagine di una canzone
@@ -1854,14 +1805,8 @@ function calculateSongPagination(song, format, isPDF = false, isFullscreen = fal
     let firstPageHeight, middlePageHeight, lastPageHeight;
     
     if (isFullscreen) {
-    if (window.innerWidth <= 768) {
-        // ✅ Solo iPhone: numeri tarati specificamente per schermi stretti,
-        // non toccano in alcun modo i rami A5/A4 di iPad qui sotto.
-        firstPageHeight = 668;  // tornato indietro: 676 era peggio
-        middlePageHeight = 792;  // -34 (1 riga) ancora rispetto a 826
-        lastPageHeight = 759;  // +68 (2 righe) ancora: stesso "buco" di prima ma per le pagine successive come ultima
-    } else if (format === 'A5') {
     // ✅ USA GLI STESSI VALORI DI PERFORMANCE (non l'altezza reale dello schermo)
+    if (format === 'A5') {
         firstPageHeight = 680;
         middlePageHeight = 740;
         lastPageHeight = 700;
@@ -1898,18 +1843,7 @@ function calculateSongPagination(song, format, isPDF = false, isFullscreen = fal
     testDiv.className = 'song-text';  // USA LA STESSA CLASSE
     testDiv.style.position = 'absolute';
     testDiv.style.visibility = 'hidden';
-    // ✅ Su Fullscreen e schermi stretti (iPhone), la larghezza REALE del testo
-    // è quella dello schermo (meno il padding di .fullscreen-active .page:
-    // 8px per lato), non quella "teorica" A5/A4 in mm — altrimenti una riga
-    // lunga che nella realtà va a capo (schermo stretto) viene misurata come
-    // se stesse su una riga sola (larghezza calcolata più larga), sottostimando
-    // quanto spazio occupa davvero e facendo uscire il testo dalla pagina.
-    // ⚠️ Su iPad/Mac (window.innerWidth > 768) questa condizione non scatta
-    // mai: si usa esattamente la stessa formula di sempre.
-    const measureWidth = (isFullscreen && window.innerWidth <= 768)
-        ? (window.innerWidth - 16)
-        : (dims.width - 40);
-    testDiv.style.width = measureWidth + 'px';  // Stessa larghezza della pagina reale
+    testDiv.style.width = (dims.width - 40) + 'px';  // Stessa larghezza della pagina reale
 
     // ✅ FIX DEFINITIVO: la classe .song-text viene sovrascritta da media query
     // responsive (es. "@media max-width:768px { .song-text{font-size:12pt !important} }"),
@@ -1927,14 +1861,6 @@ function calculateSongPagination(song, format, isPDF = false, isFullscreen = fal
         testDiv.style.setProperty('line-height', pdfLineHeightRatio, 'important');
         testDiv.style.setProperty('text-transform', 'uppercase', 'important');
         testDiv.style.setProperty('white-space', 'pre-line', 'important');
-    } else if (window.innerWidth <= 768) {
-        // ✅ FIX solo per iPhone: .song-text vive dentro .page, che ha
-        // "font-family: 'Times New Roman', serif" — ma il testDiv viene
-        // appeso a document.body, quindi erediterebbe il sans-serif di
-        // <body> invece del Times New Roman realmente usato per disegnare
-        // il testo. Applicato solo su schermi stretti per non toccare la
-        // calibrazione già fatta su iPad con il comportamento precedente.
-        testDiv.style.setProperty('font-family', "'Times New Roman', Times, serif", 'important');
     } else {
         testDiv.style.setProperty('font-family', '-apple-system, BlinkMacSystemFont, sans-serif', 'important');
     }
@@ -1983,36 +1909,24 @@ function getLineHeight(text) {
         // lastPageHeight quando risultano essere l'ultima pagina). Rifacciamo
         // il riempimento con lo stesso margine che l'app riserva altrove per il
         // footer, calcolato dalla differenza tra middlePageHeight e lastPageHeight.
-        // ✅ CORRETTO: la riserva per il footer ora è un valore fisso e
-        // indipendente da middlePageHeight — prima veniva calcolata come
-        // "middlePageHeight meno lastPageHeight", quindi cambiare l'uno per
-        // le pagine intermedie alterava senza volerlo anche questo calcolo
-        // per la prima pagina. Ora i due aggiustamenti non si toccano più.
         if (firstPageEndIndex >= lines.length) {
-            const footerSpaceFixed = 40; // ridotto da 80: lasciava troppo poco spazio per le canzoni a pagina singola
-            const firstLastPageHeight = firstPageHeight - footerSpaceFixed;
-            const fullBudgetEndIndex = firstPageEndIndex;
-            let reducedHeightUsed = 0;
-            let reducedEndIndex = 0;
+            const footerReserve = middlePageHeight - lastPageHeight;
+            const firstLastPageHeight = firstPageHeight - footerReserve;
+            heightUsed = 0;
+            firstPageEndIndex = 0;
             for (let i = 0; i < lines.length; i++) {
                 const lineRealHeight = getLineHeight(lines[i]);
-                if (reducedHeightUsed + lineRealHeight <= firstLastPageHeight) {
-                    reducedHeightUsed += lineRealHeight;
-                    reducedEndIndex = i + 1;
+                if (heightUsed + lineRealHeight <= firstLastPageHeight) {
+                    heightUsed += lineRealHeight;
+                    firstPageEndIndex = i + 1;
                 } else {
                     break;
                 }
             }
             // Forza almeno una riga anche se il budget ridotto non ce la fa
-            if (reducedEndIndex === 0) {
-                reducedEndIndex = 1;
+            if (firstPageEndIndex === 0) {
+                firstPageEndIndex = 1;
             }
-            
-            // ✅ Semplificato: stesso comportamento identico di iPad/Mac (sempre
-            // il budget ridotto, niente tentativo "a metà"). Quella complicazione
-            // rendeva instabile la taratura perché aggiungeva un'altra variabile
-            // da bilanciare insieme alle altre.
-            firstPageEndIndex = reducedEndIndex;
         }
         
         pages.push({
@@ -2051,22 +1965,18 @@ while (currentLineIndex < lines.length) {
     // Se siamo arrivati alla fine, prova a riempire di più con lastPageHeight
     if (pageEndIndex >= lines.length) {
         // È l'ultima pagina, riprova con lastPageHeight per recuperare più spazio
-        const middleBudgetEndIndex = pageEndIndex;
-        let reducedHeightUsed = 0;
-        let reducedPageEndIndex = currentLineIndex;
+        heightUsed = 0;
+        pageEndIndex = currentLineIndex;
         
         for (let i = currentLineIndex; i < lines.length; i++) {
             const lineRealHeight = getLineHeight(lines[i]);
-            if (reducedHeightUsed + lineRealHeight <= lastPageHeight) {
-                reducedHeightUsed += lineRealHeight;
-                reducedPageEndIndex = i + 1;
+            if (heightUsed + lineRealHeight <= lastPageHeight) {
+                heightUsed += lineRealHeight;
+                pageEndIndex = i + 1;
             } else {
                 break;
             }
         }
-        
-        // ✅ Semplificato: stesso comportamento identico di iPad/Mac.
-        pageEndIndex = reducedPageEndIndex;
     }
     
     // Forza almeno una riga se non è riuscito ad aggiungerne
@@ -3092,22 +3002,6 @@ function clearSearch() {
 }
 
         function updatePerformance() {
-    const previewContent = document.getElementById('preview-content');
-    
-    // ✅ Su iPhone/schermi stretti, l'anteprima "ELENCO CANTANTI" non serve
-    // (si usa Fullscreen per consultare): saltiamo tutto il calcolo e
-    // mostriamo solo un rimando al pulsante Fullscreen qui sopra.
-    if (window.innerWidth <= 768) {
-        previewContent.innerHTML = '';
-        totalPages = 1;
-        currentPage = 0;
-        const leftArrow = document.getElementById('arrow-left');
-        const rightArrow = document.getElementById('arrow-right');
-        if (leftArrow) leftArrow.style.display = 'none';
-        if (rightArrow) rightArrow.style.display = 'none';
-        return;
-    }
-    
     const artistsMap = new Map();
     songs.forEach(s => {
         if (!artistsMap.has(s.artist)) {
@@ -3120,6 +3014,8 @@ function clearSearch() {
     }));
     artistsArray.sort((a, b) => a.artistSort.localeCompare(b.artistSort));
     const artists = artistsArray.map(item => item.artist);
+    
+    const previewContent = document.getElementById('preview-content');
     
     if (artists.length === 0) {
         const content = '<div style="text-align: center; padding: 50px;"><p>Nessuna canzone aggiunta ancora</p></div>';
@@ -6182,29 +6078,12 @@ function saveToFirebase() {
 }
 
 function saveToFirebaseImmediate() {
-    // ✅ FIX: se "isSavingToCloud" resta vero per troppo tempo (un salvataggio
-    // precedente rimasto "appeso" senza mai completarsi, per un errore di rete
-    // o altro), i salvataggi successivi venivano ignorati IN SILENZIO — nessun
-    // errore, nessun avviso: le modifiche restavano solo in locale. Ora, se il
-    // blocco dura da più di 8 secondi, lo consideriamo bloccato e procediamo
-    // comunque invece di rinunciare.
-    const now = Date.now();
-    const stuckTooLong = window.savingToCloudStartedAt && (now - window.savingToCloudStartedAt > 8000);
-    if (!syncEnabled || !currentUser) {
+    if (!syncEnabled || !currentUser || isSavingToCloud) {
         return;
-    }
-    if (isSavingToCloud && !stuckTooLong) {
-        // Salvataggio già in corso da poco: riprova tra un secondo invece di perdere questa modifica
-        setTimeout(saveToFirebaseImmediate, 1000);
-        return;
-    }
-    if (stuckTooLong) {
-        console.warn('⚠️ Salvataggio precedente rimasto bloccato: forzo comunque il nuovo salvataggio.');
     }
 
     isSavingToCloud = true;
     window.isSavingToCloud = true;
-    window.savingToCloudStartedAt = now;
     const timestamp = new Date().toISOString();
     localStorage.setItem('lastModified', timestamp);
     
@@ -6232,14 +6111,12 @@ function saveToFirebaseImmediate() {
         setSyncStatus('synced');
         isSavingToCloud = false;
         window.isSavingToCloud = false;
-        window.savingToCloudStartedAt = null;
     })
     .catch((error) => {
         console.error('❌ Errore salvataggio Firebase:', error);
         setSyncStatus('offline');
         isSavingToCloud = false;
         window.isSavingToCloud = false;
-        window.savingToCloudStartedAt = null;
     });
 }
 
@@ -6268,16 +6145,14 @@ async function smartMerge(cloudSongs, localSongs) {
                 artist: cloudSong.artist,
                 artistSort: cloudSong.artistSort,
                 lyrics: cloudSong.lyrics,
-                notes: cloudSong.notes,
-                performanceNote: cloudSong.performanceNote
+                notes: cloudSong.notes
             });
             const localContent = JSON.stringify({
                 title: localSong.title,
                 artist: localSong.artist,
                 artistSort: localSong.artistSort,
                 lyrics: localSong.lyrics,
-                notes: localSong.notes,
-                performanceNote: localSong.performanceNote
+                notes: localSong.notes
             });
             
             if (cloudContent !== localContent) {
@@ -6595,13 +6470,6 @@ function useCloudOnly() {
     
     saveData();
     
-    // ✅ Rigenera le pagine di Fullscreen con i dati appena arrivati: altrimenti
-    // icone come la matita delle note restano "congelate" alla versione di
-    // prima del salvataggio, finché non si chiude e riapre l'app.
-    if (typeof generateAllPagesForBook === 'function') {
-        try { generateAllPagesForBook(); } catch (e) { console.warn('Rigenerazione Fullscreen fallita:', e); }
-    }
-    
     // Aggiorna interfaccia PRIMA di chiudere il modal
     if (document.getElementById('manage-tab').classList.contains('active')) {
         updateManage();
@@ -6720,11 +6588,6 @@ if (diff.localOnly.length > 0) {
     }, 1000);
 }
     
-    // ✅ Stessa correzione di "Usa cloud": rigenera Fullscreen con i dati nuovi
-    if (typeof generateAllPagesForBook === 'function') {
-        try { generateAllPagesForBook(); } catch (e) { console.warn('Rigenerazione Fullscreen fallita:', e); }
-    }
-    
     closeMergeModal();
     
     if (document.getElementById('manage-tab').classList.contains('active')) {
@@ -6803,18 +6666,7 @@ function generateAllPagesForBook() {
     // ✅ VALORI FISSI per righe per colonna (come nel vecchio codice)
 let itemsPerColFirstPage, itemsPerColOtherPages;
 
-if (window.innerWidth <= 768) {
-    // ✅ Su iPhone, calcolate dall'altezza REALE dello schermo (non più un
-    // numero fisso indovinato): altrimenti una colonna può risultare più
-    // alta dello schermo stesso, richiedendo scroll dentro alla "pagina"
-    // invece di passare a quella successiva con lo swipe.
-    const rowH = 24; // deve combaciare con l'altezza reale di .artist-item su mobile
-    const pagePaddingTopBottom = 15 + 15 + 8; // .fullscreen-active .page: padding 15px 8px, + margine extra
-    const headerZoneHeight = 35 + 29 + 20; // titolo + riga icone + margin-bottom del blocco header
-    const safetyRows = 7; // margine di sicurezza
-    itemsPerColFirstPage = Math.max(5, Math.floor((window.innerHeight - pagePaddingTopBottom - headerZoneHeight) / rowH) - safetyRows);
-    itemsPerColOtherPages = Math.max(5, Math.floor((window.innerHeight - pagePaddingTopBottom) / rowH) - safetyRows);
-} else if (pageFormat === 'A5') {
+if (pageFormat === 'A5') {
     itemsPerColFirstPage = 19;
     itemsPerColOtherPages = 20;
 } else { // A4
@@ -6833,255 +6685,154 @@ testDivFont.style.width = 'auto';
 testDivFont.style.height = 'auto';
 document.body.appendChild(testDivFont);
 
-if (window.innerWidth <= 768) {
-    // ============================================================
-    // ✅ PERCORSO SOLO IPHONE — algoritmo diverso da quello di iPad/Mac
-    // qui sotto (che resta identico e intoccato): righe "piatte" (lettera
-    // e artista pesano allo stesso modo) invece che "pesate" (lettera=2,
-    // artista=1), per evitare lo sfasamento tra le due colonne su schermi
-    // stretti a 2 colonne. Non influisce in alcun modo sul ramo iPad/Mac.
-    // ============================================================
-    const numColsFS = 2;
+const columnWidth = pageFormat === 'A5' 
+    ? ((dims.width - 40) / 3) - 31
+    : ((dims.width - 40) / 3) - 25;
+
+let processedArtists = 0;
+let globalLastLetter = '';
+
+while (processedArtists < artists.length) {
+    const isFirstPage = (allFullscreenPages.length === 0);
+    const itemsPerCol = isFirstPage ? itemsPerColFirstPage : itemsPerColOtherPages;
     
-    const columnWidth = ((dims.width - 16 - 8) / numColsFS) - 5;
+    const columnData = [[], [], []];
+    let currentCol = 0;
+    let rowsInCurrentCol = 0;
     
-    let globalLastLetter = '';
-    const allIndexItems = [];
-    artists.forEach(artist => {
+    // FASE 1: DISTRIBUZIONE
+    while (processedArtists < artists.length && currentCol < 3) {
+        const artist = artists[processedArtists];
         const artistSort = songs.find(s => s.artist === artist)?.artistSort || artist;
-        const letter = artistSort.charAt(0).toUpperCase();
-        if (letter !== globalLastLetter) {
-            allIndexItems.push({ type: 'letter', letter });
-            globalLastLetter = letter;
-        }
-        allIndexItems.push({ type: 'artist', artist, artistSort });
-    });
-    
-    let itemIndex = 0;
-    
-    while (itemIndex < allIndexItems.length) {
-        const isFirstPage = (allFullscreenPages.length === 0);
-        const itemsPerCol = isFirstPage ? itemsPerColFirstPage : itemsPerColOtherPages;
+        const firstLetter = artistSort.charAt(0).toUpperCase();
         
-        const columnData = Array.from({ length: numColsFS }, () => []);
+        const needsSeparator = (firstLetter !== globalLastLetter);
+        const rowsNeeded = needsSeparator ? 2 : 1;
         
-        for (let col = 0; col < numColsFS && itemIndex < allIndexItems.length; col++) {
-            let rowsInCol = 0;
-            while (rowsInCol < itemsPerCol && itemIndex < allIndexItems.length) {
-                const item = allIndexItems[itemIndex];
-                if (item.type === 'letter' && rowsInCol === itemsPerCol - 1) {
-                    break;
-                }
-                columnData[col].push(item);
-                rowsInCol++;
-                itemIndex++;
-            }
-        }
-        
-        const fsHeaderHtml = `<div style="text-align: center; margin-bottom: 20px;">
-            <div style="font-size: 22pt; font-weight: bold; white-space: nowrap;">ELENCO CANTANTI</div>
-            <div style="display: flex; justify-content: center; gap: 12px; margin-top: 0px;">
-                <div data-action="preferiti" style="font-size: 14pt; cursor: pointer; padding: 5px 10px;">⭐</div>
-                <div data-action="search" style="font-size: 14pt; cursor: pointer; padding: 5px 10px; color: #555;">🔍</div>
-                <div data-action="audio" style="font-size: 14pt; cursor: pointer; padding: 5px 10px; color: #555;">🎵</div>
-            </div>
-        </div>`;
-        const indexContent = `
-        ${isFirstPage ? fsHeaderHtml : ''}
-        <div class="artist-columns">
-            ${columnData.map((colData) => {
-                if (colData.length === 0) {
-                    return '';
-                }
-                const rowH = 24;
-                const bandFontSize = 14;
-                
-                return `
-<div class="artist-column" style="position: relative;">
-        ${colData.map(item => {
-            if (item.type === 'letter') {
-                return `<div style="background: #cccccc; padding: 2px 0 2px 5px; font-weight: bold; font-size: ${bandFontSize}pt; height: ${rowH}px; line-height: ${rowH}px; display: flex; align-items: center; margin-left: -10px;">${item.letter}</div>`;
+        // Se serve separatore ma c'è spazio solo per quello
+        if (needsSeparator && rowsInCurrentCol + 1 === itemsPerCol && rowsInCurrentCol + 2 > itemsPerCol) {
+            columnData[currentCol].push({
+                artist: null,
+                artistSort: null,
+                needsSeparator: true,
+                separatorLetter: firstLetter,
+                isOnlySeparator: true
+            });
+            
+            globalLastLetter = firstLetter;
+            rowsInCurrentCol += 1;
+            
+            if (currentCol < 2) {
+                currentCol++;
+                rowsInCurrentCol = 0;
+            } else {
+                break;
             }
             
-            const canvasFS = document.createElement('canvas');
-            const ctxFS = canvasFS.getContext('2d');
-            const targetWidthFS = columnWidth * 0.94;
-            let fontSize = 20;
-            for (let size = 20; size >= 10; size -= 0.5) {
-                ctxFS.font = `${size}pt "Times New Roman", serif`;
-                if (ctxFS.measureText(item.artistSort).width <= targetWidthFS) {
-                    fontSize = size;
-                    break;
-                }
-                fontSize = size;
-            }
+            const rowsNeededInNewCol = 1;
             
-            return `<div class="artist-item" style="font-size: ${fontSize}pt; height: ${rowH}px; line-height: ${rowH}px;"><span class="artist-link">${item.artistSort}</span></div>`;
-        }).join('')}
-                </div>
-            `;
-            }).join('')}
-        </div>
-    `;
-    
-        allFullscreenPages.push({
-            type: 'index',
-            content: indexContent
-        });
-    }
-} else {
-    // ============================================================
-    // PERCORSO IPAD/MAC — identico, invariato rispetto al file originale
-    // ============================================================
-    const columnWidth = pageFormat === 'A5' 
-        ? ((dims.width - 40) / 3) - 31
-        : ((dims.width - 40) / 3) - 25;
-
-    let processedArtists = 0;
-    let globalLastLetter = '';
-
-    while (processedArtists < artists.length) {
-        const isFirstPage = (allFullscreenPages.length === 0);
-        const itemsPerCol = isFirstPage ? itemsPerColFirstPage : itemsPerColOtherPages;
-        
-        const columnData = [[], [], []];
-        let currentCol = 0;
-        let rowsInCurrentCol = 0;
-        
-        // FASE 1: DISTRIBUZIONE
-        while (processedArtists < artists.length && currentCol < 3) {
-            const artist = artists[processedArtists];
-            const artistSort = songs.find(s => s.artist === artist)?.artistSort || artist;
-            const firstLetter = artistSort.charAt(0).toUpperCase();
-            
-            const needsSeparator = (firstLetter !== globalLastLetter);
-            const rowsNeeded = needsSeparator ? 2 : 1;
-            
-            // Se serve separatore ma c'è spazio solo per quello
-            if (needsSeparator && rowsInCurrentCol + 1 === itemsPerCol && rowsInCurrentCol + 2 > itemsPerCol) {
-                columnData[currentCol].push({
-                    artist: null,
-                    artistSort: null,
-                    needsSeparator: true,
-                    separatorLetter: firstLetter,
-                    isOnlySeparator: true
-                });
-                
-                globalLastLetter = firstLetter;
-                rowsInCurrentCol += 1;
-                
-                if (currentCol < 2) {
-                    currentCol++;
-                    rowsInCurrentCol = 0;
-                } else {
-                    break;
-                }
-                
-                const rowsNeededInNewCol = 1;
-                
-                if (rowsInCurrentCol + rowsNeededInNewCol <= itemsPerCol) {
-                    columnData[currentCol].push({
-                        artist: artist,
-                        artistSort: artistSort,
-                        needsSeparator: false
-                    });
-                    
-                    rowsInCurrentCol += 1;
-                    processedArtists++;
-                    continue;
-                }
-            }
-            
-            if (rowsInCurrentCol + rowsNeeded > itemsPerCol) {
-                if (currentCol < 2) {
-                    currentCol++;
-                    rowsInCurrentCol = 0;
-                } else {
-                    break;
-                }
-            }
-            
-            if (rowsInCurrentCol + rowsNeeded <= itemsPerCol) {
+            if (rowsInCurrentCol + rowsNeededInNewCol <= itemsPerCol) {
                 columnData[currentCol].push({
                     artist: artist,
                     artistSort: artistSort,
-                    needsSeparator: (firstLetter !== globalLastLetter)
+                    needsSeparator: false
                 });
                 
-                rowsInCurrentCol += (firstLetter !== globalLastLetter) ? 2 : 1;
-                globalLastLetter = firstLetter;
+                rowsInCurrentCol += 1;
                 processedArtists++;
+                continue;
+            }
+        }
+        
+        if (rowsInCurrentCol + rowsNeeded > itemsPerCol) {
+            if (currentCol < 2) {
+                currentCol++;
+                rowsInCurrentCol = 0;
             } else {
                 break;
             }
         }
         
-        // FASE 2: RENDERING HTML con font-size CORRETTO
-        const indexContent = `
-        ${isFirstPage ? `<div style="display: flex; align-items: center; justify-content: center; margin-bottom: 30px; position: relative;">
-            <div style="text-align: center; font-size: 32pt; font-weight: bold;">ELENCO CANTANTI</div>
-            <div style="position: absolute; right: 0; display: flex; gap: 15px; align-items: center;">
-                <div data-action="preferiti" style="font-size: 28pt; cursor: pointer; padding: 5px 10px;">⭐</div>
-                <div data-action="search" style="font-size: 28pt; cursor: pointer; padding: 5px 10px; color: #555;">🔍</div>
-                <div data-action="audio" style="font-size: 28pt; cursor: pointer; padding: 5px 10px; color: #555;">🎵</div>
-            </div>
-        </div>` : ''}
-        <div class="artist-columns">
-            ${columnData.map((colData, colIndex) => {
-                if (colData.length === 0) {
-                    return '';
-                }
-                
-                // Conta TUTTI gli elementi renderizzati (separatori + artisti)
-    let totalVisibleElements = 0;
-    colData.forEach(item => {
-        if (item.isOnlySeparator) {
-            totalVisibleElements += 1; // Solo separatore
-        } else if (item.needsSeparator) {
-            totalVisibleElements += 2; // Separatore + artista
+        if (rowsInCurrentCol + rowsNeeded <= itemsPerCol) {
+            columnData[currentCol].push({
+                artist: artist,
+                artistSort: artistSort,
+                needsSeparator: (firstLetter !== globalLastLetter)
+            });
+            
+            rowsInCurrentCol += (firstLetter !== globalLastLetter) ? 2 : 1;
+            globalLastLetter = firstLetter;
+            processedArtists++;
         } else {
-            totalVisibleElements += 1; // Solo artista
+            break;
         }
-    });
+    }
+    
+    // FASE 2: RENDERING HTML con font-size CORRETTO
+    const indexContent = `
+    ${isFirstPage ? `<div style="display: flex; align-items: center; justify-content: center; margin-bottom: 30px; position: relative;">
+        <div style="text-align: center; font-size: 32pt; font-weight: bold;">ELENCO CANTANTI</div>
+        <div style="position: absolute; right: 0; display: flex; gap: 15px; align-items: center;">
+            <div data-action="preferiti" style="font-size: 28pt; cursor: pointer; padding: 5px 10px;">⭐</div>
+            <div data-action="search" style="font-size: 28pt; cursor: pointer; padding: 5px 10px; color: #555;">🔍</div>
+            <div data-action="audio" style="font-size: 28pt; cursor: pointer; padding: 5px 10px; color: #555;">🎵</div>
+        </div>
+    </div>` : ''}
+    <div class="artist-columns">
+        ${columnData.map((colData, colIndex) => {
+            if (colData.length === 0) {
+                return '';
+            }
+            
+            // Conta TUTTI gli elementi renderizzati (separatori + artisti)
+let totalVisibleElements = 0;
+colData.forEach(item => {
+    if (item.isOnlySeparator) {
+        totalVisibleElements += 1; // Solo separatore
+    } else if (item.needsSeparator) {
+        totalVisibleElements += 2; // Separatore + artista
+    } else {
+        totalVisibleElements += 1; // Solo artista
+    }
+});
 
-    // Calcola altezza: ogni elemento 38px + gap 8px tra elementi - margine di sicurezza
-    return `
+// Calcola altezza: ogni elemento 38px + gap 8px tra elementi - margine di sicurezza
+return `
 <div class="artist-column" style="position: relative;">
         ${colData.map(item => {
-                            let html = '';
-                            
-                            if (item.isOnlySeparator) {
-                                html += `<div style="background: #cccccc; padding: 2px 0 2px 5px; font-weight: bold; font-size: 20pt; height: 38px; line-height: 38px; display: flex; align-items: center; margin-left: -10px;">${item.separatorLetter}</div>`;
-                                                        return html;
-                            }
-                            
-                            if (item.needsSeparator) {
-                                                        const firstLetter = item.artistSort.charAt(0).toUpperCase();
-                                                        html += `<div style="background: #cccccc; padding: 2px 0 2px 5px; font-weight: bold; font-size: 20pt; height: 38px; line-height: 38px; display: flex; align-items: center; margin-left: -10px;">${firstLetter}</div>`;
-                                                                                }
-                                                                                
-                                                                                let fontSize = 20;
-                                                                                if (item.artistSort.length > 25) {
-                                                                                    fontSize = 16;
-                                                                                } else if (item.artistSort.length > 20) {
-                                                                                    fontSize = 18;
-                                                                                }
-                                                                                
-                                                                                html += `<div class="artist-item" style="font-size: ${fontSize}pt; height: 38px; line-height: 38px;"><span class="artist-link">${item.artistSort}</span></div>`;
-                            
-                            return html;
-                        }).join('')}
-                    </div>
-                `;
-            }).join('')}
-        </div>
-    `;
+                        let html = '';
+                        
+                        if (item.isOnlySeparator) {
+                            html += `<div style="background: #cccccc; padding: 2px 0 2px 5px; font-weight: bold; font-size: 20pt; height: 38px; line-height: 38px; display: flex; align-items: center; margin-left: -10px;">${item.separatorLetter}</div>`;
+                                                    return html;
+                        }
+                        
+                        if (item.needsSeparator) {
+                                                    const firstLetter = item.artistSort.charAt(0).toUpperCase();
+                                                    html += `<div style="background: #cccccc; padding: 2px 0 2px 5px; font-weight: bold; font-size: 20pt; height: 38px; line-height: 38px; display: flex; align-items: center; margin-left: -10px;">${firstLetter}</div>`;
+                                                                            }
+                                                                            
+                                                                            let fontSize = 20;
+                                                                            if (item.artistSort.length > 25) {
+                                                                                fontSize = 16;
+                                                                            } else if (item.artistSort.length > 20) {
+                                                                                fontSize = 18;
+                                                                            }
+                                                                            
+                                                                            html += `<div class="artist-item" style="font-size: ${fontSize}pt; height: 38px; line-height: 38px;"><span class="artist-link">${item.artistSort}</span></div>`;
+                        
+                        return html;
+                    }).join('')}
+                </div>
+            `;
+        }).join('')}
+    </div>
+`;
 
-    allFullscreenPages.push({
-        type: 'index',
-        content: indexContent
-    });
-    }
+allFullscreenPages.push({
+    type: 'index',
+    content: indexContent
+});
 }
 
 document.body.removeChild(testDivFont);
@@ -7092,30 +6843,22 @@ artists.forEach(artist => {
     const artistSort = songs.find(s => s.artist === artist)?.artistSort || artist;
     
     // Pagina artista con elenco canzoni
-    const isMobileArtistPage = window.innerWidth <= 768;
-    const artistTitleFontSize = isMobileArtistPage ? 22 : 26;   // ✅ come il titolo di ELENCO CANTANTI su iPhone
-    const artistTitlePadding = isMobileArtistPage ? '6px 0' : '15px 0';  // ✅ linee più vicine al nome, font più piccolo
-    const songItemPadding = isMobileArtistPage ? '10px 0' : '6px 0';     // ✅ un po' più di spazio tra le canzoni
-    const songItemFontSize = isMobileArtistPage ? 12 : 20;  // ✅ come i nomi cantante in ELENCO CANTANTI
-    const footerLabel = isMobileArtistPage ? 'Elenco cantanti' : 'Torna ad Elenco cantanti'; // ✅ più corto: niente "Torna ad"
-    const footerFontSize = isMobileArtistPage ? 13 : 18;
-    const footerPaddingTop = isMobileArtistPage ? 6 : 15;
     const artistContent = `
-        <div style="text-align: center; font-size: ${artistTitleFontSize}pt; font-weight: bold; border-top: 2px solid black; border-bottom: 2px solid black; padding: ${artistTitlePadding}; margin-bottom: 30px;">
+        <div style="text-align: center; font-size: 26pt; font-weight: bold; border-top: 2px solid black; border-bottom: 2px solid black; padding: 15px 0; margin-bottom: 30px;">
             ${artistSort.toUpperCase()}
         </div>
         <div>
             ${artistSongs.map(song => 
       `<div class="artist-item song-link" data-song-id="${song.id}"
-           style="font-size: ${songItemFontSize}pt; cursor: pointer; display: block; width: fit-content; padding: ${songItemPadding};">
+           style="font-size: 20pt; cursor: pointer; display: block; width: fit-content; padding: 6px 0;">
         ${song.title.toUpperCase()}
       </div>`
     ).join('')}
         </div>
-        <div style="position: absolute; bottom: 20px; left: 0; right: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; border-top: 1px solid black; padding-top: ${footerPaddingTop}px;">
-            <div style="text-align: center; cursor: pointer; font-size: ${footerFontSize}pt; white-space: nowrap;" data-action="index">${footerLabel}</div>
-            <div style="text-align: center; cursor: pointer; font-size: ${footerFontSize}pt;" data-action="preferiti">Preferiti</div>
-            <div style="text-align: center; cursor: pointer; font-size: ${footerFontSize}pt;" data-action="audio">🎵</div>
+        <div style="position: absolute; bottom: 20px; left: 0; right: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; border-top: 1px solid black; padding-top: 15px;">
+            <div style="text-align: center; cursor: pointer; font-size: 18pt;" data-action="index">Torna ad Elenco cantanti</div>
+            <div style="text-align: center; cursor: pointer; font-size: 18pt;" data-action="preferiti">Preferiti</div>
+            <div style="text-align: center; cursor: pointer; font-size: 18pt;" data-action="audio">🎵</div>
         </div>
     `;
     
@@ -7150,7 +6893,7 @@ function showSearchPopup() {
         <div style="background: white; border-radius: 12px; padding: 25px; width: 90%; max-width: 600px; box-shadow: 0 10px 40px rgba(0,0,0,0.3); max-height: 80vh; display: flex; flex-direction: column;">
             <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 15px;">
                 <span style="font-size: 22pt;">🔍</span>
-                <input type="text" id="search-popup-input" placeholder="Cerca titolo, testo o dettagli..."
+                <input type="text" id="search-popup-input" placeholder="Cerca titolo o frase del testo..."
                     style="flex: 1; padding: 12px; font-size: 16pt; border: 2px solid #3498db; border-radius: 8px; outline: none;"
                     oninput="updateSearchResults(this.value)">
                 <button onclick="document.getElementById('search-popup').remove()"
@@ -7179,54 +6922,6 @@ function showSearchPopup() {
     });
 }
 
-// ---- Helper per la ricerca nei Dettagli ----
-function searchEscapeHtml(text) {
-    return String(text)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
-}
-
-// Evidenzia (senza espressioni regolari) tutte le occorrenze di q dentro text
-function searchHighlightPlain(text, q) {
-    const lowerText = text.toLowerCase();
-    let result = '';
-    let pos = 0;
-    while (pos < text.length) {
-        const idx = lowerText.indexOf(q, pos);
-        if (idx === -1 || q.length === 0) {
-            result += searchEscapeHtml(text.substring(pos));
-            break;
-        }
-        result += searchEscapeHtml(text.substring(pos, idx));
-        result += `<span style="background: #fff3cd; font-weight: 600;">${searchEscapeHtml(text.substring(idx, idx + q.length))}</span>`;
-        pos = idx + q.length;
-    }
-    return result;
-}
-
-// Confronta la ricerca con i Dettagli (ritmica | tonalità | BPM) e con le note di scena.
-// - Parola intera uguale (es. "Re", "106", "mi-")  → sempre valida, anche con 2 caratteri
-// - Parte di parola (es. "rock" in "SoftRock")    → solo da 3 caratteri in su
-function getSongDetailsMatch(song, q) {
-    const tokens = (song.notes ? song.notes.split('|') : [])
-        .map(s => s.trim())
-        .filter(Boolean)
-        .map(raw => {
-            const value = raw.replace(/\s*bpm\s*/i, '').trim().toLowerCase();  // "106 BPM" → "106"
-            const full = raw.toLowerCase();
-            const matched = (value === q) || (full === q) || (q.length >= 3 && value.includes(q));
-            return { raw, matched };
-        });
-    
-    const detailsMatch = tokens.some(t => t.matched);
-    
-    const perfNote = (song.performanceNote || '').trim();
-    const noteMatch = q.length >= 3 && perfNote.toLowerCase().includes(q);
-    
-    return { tokens, detailsMatch, noteMatch, perfNote };
-}
-
 function updateSearchResults(query) {
     const resultsDiv = document.getElementById('search-popup-results');
     if (!resultsDiv) return;
@@ -7238,23 +6933,10 @@ function updateSearchResults(query) {
         return;
     }
     
-    // 1) Canzoni trovate nei Dettagli / note di scena
-    const detailInfo = new Map();
-    const detailResults = songs.filter(song => {
-        const info = getSongDetailsMatch(song, q);
-        if (info.detailsMatch || info.noteMatch) {
-            detailInfo.set(song.id, info);
-            return true;
-        }
-        return false;
-    }).sort((a, b) => a.title.localeCompare(b.title));
-    
-    // 2) Canzoni trovate in titolo e testo (esclude quelle già mostrate sopra)
+    // Cerca in titolo e testo
     const results = songs.filter(song => 
-        !detailInfo.has(song.id) && (
-            song.title.toLowerCase().includes(q) ||
-            song.lyrics.toLowerCase().includes(q)
-        )
+        song.title.toLowerCase().includes(q) ||
+        song.lyrics.toLowerCase().includes(q)
     ).sort((a, b) => {
         // Priorità: titolo prima, poi testo
         const aTitle = a.title.toLowerCase().includes(q);
@@ -7264,44 +6946,12 @@ function updateSearchResults(query) {
         return a.title.localeCompare(b.title);
     });
     
-    if (detailResults.length === 0 && results.length === 0) {
+    if (results.length === 0) {
         resultsDiv.innerHTML = '<div style="text-align: center; color: #999; font-size: 14pt; padding: 30px;">Nessun risultato trovato</div>';
         return;
     }
     
-    const sectionHeader = (label) => `<div style="padding: 8px 15px; background: #f0f4f8; color: #555; font-size: 11pt; font-weight: 600; position: sticky; top: 0;">${label}</div>`;
-    
-    // Riga risultato trovato nei Dettagli / note di scena
-    const renderDetailRow = (song) => {
-        const info = detailInfo.get(song.id);
-        const detailsLine = info.tokens.length
-            ? info.tokens.map(t => t.matched
-                ? `<span style="background: #fff3cd; font-weight: 600;">${searchEscapeHtml(t.raw)}</span>`
-                : searchEscapeHtml(t.raw)).join(' | ')
-            : '';
-        
-        let noteSnippet = '';
-        if (info.noteMatch) {
-            const idx = info.perfNote.toLowerCase().indexOf(q);
-            const start = Math.max(0, idx - 30);
-            const end = Math.min(info.perfNote.length, idx + q.length + 30);
-            const raw = info.perfNote.substring(start, end).replace(/\n/g, ' ');
-            noteSnippet = `<div style="font-size: 11pt; color: #888; margin-top: 3px; font-style: italic;">✏️ ...${searchHighlightPlain(raw, q)}...</div>`;
-        }
-        
-        return `
-            <div onclick="goToSongFromSearch(${song.id})"
-                style="padding: 12px 15px; border-bottom: 1px solid #eee; cursor: pointer;">
-                <div style="font-size: 15pt; font-weight: 600;">${song.title.toUpperCase()}</div>
-                <div style="font-size: 12pt; color: #666;">${song.artist.toUpperCase()}</div>
-                ${detailsLine ? `<div style="font-size: 11pt; color: #888; margin-top: 3px;">${detailsLine}</div>` : ''}
-                ${noteSnippet}
-            </div>
-        `;
-    };
-    
-    // Riga risultato trovato in titolo/testo (invariata rispetto a prima)
-    const renderTextRow = (song) => {
+    resultsDiv.innerHTML = results.map(song => {
         const inTitle = song.title.toLowerCase().includes(q);
         const inLyrics = !inTitle && song.lyrics.toLowerCase().includes(q);
         
@@ -7324,21 +6974,7 @@ function updateSearchResults(query) {
                 ${snippet}
             </div>
         `;
-    };
-    
-    let html = '';
-    if (detailResults.length > 0) {
-        html += sectionHeader(`Nei dettagli (${detailResults.length})`);
-        html += detailResults.map(renderDetailRow).join('');
-    }
-    if (results.length > 0) {
-        // L'intestazione "Titolo e testo" serve solo se sopra c'è anche la sezione dettagli
-        if (detailResults.length > 0) {
-            html += sectionHeader(`Titolo e testo (${results.length})`);
-        }
-        html += results.map(renderTextRow).join('');
-    }
-    resultsDiv.innerHTML = html;
+    }).join('');
 }
 
 function goToSongFromSearch(songId) {
@@ -7468,401 +7104,8 @@ function updateStarOnly(songId, isPref) {
     starBtn.style.color = isPref ? '#f39c12' : '#aaa';
 }
 
-function updateNoteIconOnly(songId, hasNote) {
-    const noteBtn = document.getElementById(`note-btn-${songId}`);
-    if (!noteBtn) return;
-    noteBtn.style.filter = hasNote ? '' : 'grayscale(100%)';
-    noteBtn.style.opacity = hasNote ? '1' : '0.5';
-}
-
-// ✅ Aggiorna solo la riga dei Dettagli in Fullscreen, senza uscire dalla
-// canzone: ricostruisce l'HTML della riga (con la stessa funzione usata alla
-// prima generazione) e la sostituisce nel DOM, poi ricollega i pulsanti.
-function refreshDetailsLineOnly(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    const lineEl = document.getElementById(`details-line-${songId}`);
-    if (!song || !lineEl) return false;
-    
-    const isMobileSongPage = window.innerWidth <= 768;
-    const detailsFontSize = isMobileSongPage ? 14 : 22;
-    const detailsIconSize = isMobileSongPage ? 16 : 26;
-    const detailsGap = isMobileSongPage ? 8 : 16;
-    
-    const noteParts = song.notes ? song.notes.split('|').map(s => s.trim()) : [];
-    let rhythmic = '', key = '', tempo = '';
-    noteParts.forEach(part => {
-        if (part.includes('BPM')) {
-            tempo = part.replace(' BPM', '').trim();
-        } else if (part.length <= 6 && /^(DO|RE|MI|FA|SOL|LA|SI|[A-G])[#b]?[-m]?$/i.test(part)) {
-            key = part;
-        } else {
-            rhythmic = part;
-        }
-    });
-    
-    const isPref = isPreferito(song.id);
-    const starIcon = isPref ? '⭐' : '☆';
-    const starStyle = isPref ? 'color: #f39c12;' : 'color: #aaa;';
-    const hasNote = !!(song.performanceNote && song.performanceNote.trim());
-    const noteStyle = hasNote ? '' : 'filter: grayscale(100%); opacity: 0.5;';
-    
-    let leftHtml;
-    if (rhythmic || key || tempo) {
-        const parts = [];
-        if (rhythmic) parts.push(`<span style="color: #27ae60;">${rhythmic}</span>`);
-        if (key) parts.push(`<span style="color: #c0392b;">${key}</span>`);
-        if (tempo) parts.push(`<span style="color: #2980b9;">${tempo}</span>`);
-        leftHtml = `<span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer;">${parts.join(' <span style="color: black;">|</span> ')}</span>`;
-    } else {
-        leftHtml = `<span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer; color: #999;">[ Dettagli da aggiungere ]</span>`;
-    }
-    
-    lineEl.style.fontSize = `${detailsFontSize}pt`;
-    lineEl.style.gap = `${detailsGap}px`;
-    lineEl.innerHTML = `
-        ${leftHtml}
-        <span id="star-btn-${song.id}" data-action="star" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${starStyle} line-height: 1;">${starIcon}</span>
-        <span id="note-btn-${song.id}" data-action="perfnote" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${noteStyle} line-height: 1;">✏️</span>
-        <span data-action="audio" style="cursor: pointer; font-size: ${detailsIconSize}pt; line-height: 1;">🎵</span>
-    `;
-    
-    // ✅ Ricollega SOLO i pulsanti dentro questa riga appena ricreata (non tutta
-    // la pagina): altrimenti stella/footer/audio già collegati in precedenza
-    // si ritroverebbero due gestori identici, scattando due volte a ogni tocco.
-    bindTapHandler(lineEl.querySelector('[data-action="editdetails"]'), (id) => showEditDetailsPopup(id));
-    bindTapHandler(lineEl.querySelector('[data-action="star"]'), (id) => showFavouritePopup(id));
-    bindTapHandler(lineEl.querySelector('[data-action="perfnote"]'), (id) => showPerformanceNotePopup(id));
-    const audioBtn = lineEl.querySelector('[data-action="audio"]');
-    if (audioBtn) {
-        audioBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleAudioPanel(); });
-        audioBtn.addEventListener('touchend', (e) => { e.preventDefault(); e.stopPropagation(); toggleAudioPanel(); });
-    }
-    return true;
-}
-
-// Piccolo helper: collega tocco (con soglia anti-swipe) e click a un singolo
-// elemento, richiamando callback(songId). Usato per ricollegare solo gli
-// elementi appena ricreati, senza toccare il resto della pagina già attiva.
-function bindTapHandler(el, callback) {
-    if (!el) return;
-    let touchStartTime = 0;
-    let touchStartPos = { x: 0, y: 0 };
-    
-    el.addEventListener('touchstart', (e) => {
-        touchStartTime = Date.now();
-        touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-    }, { passive: true });
-    
-    el.addEventListener('touchend', (e) => {
-        const duration = Date.now() - touchStartTime;
-        const diffX = Math.abs(e.changedTouches[0].clientX - touchStartPos.x);
-        const diffY = Math.abs(e.changedTouches[0].clientY - touchStartPos.y);
-        if (duration < 400 && diffX < 15 && diffY < 15) {
-            e.preventDefault();
-            e.stopPropagation();
-            const songId = parseInt(el.getAttribute('data-song-id'));
-            callback(songId);
-        }
-    });
-    
-    el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const songId = parseInt(el.getAttribute('data-song-id'));
-        callback(songId);
-    });
-}
-
-function showEditDetailsPopup(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    
-    const noteParts = song.notes ? song.notes.split('|').map(s => s.trim()) : [];
-    let rhythmic = '', key = '', tempo = '';
-    noteParts.forEach(part => {
-        if (part.includes('BPM')) {
-            tempo = part.replace(' BPM', '').trim();
-        } else if (part.length <= 6 && /^(DO|RE|MI|FA|SOL|LA|SI|[A-G])[#b]?[-m]?$/i.test(part)) {
-            key = part;
-        } else {
-            rhythmic = part;
-        }
-    });
-    
-    const existing = document.getElementById('editdetails-popup');
-    if (existing) existing.remove();
-    
-    const popup = document.createElement('div');
-    popup.id = 'editdetails-popup';
-    popup.style.cssText = `
-        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-        background: rgba(0,0,0,0.6); z-index: 99999;
-        display: flex; align-items: center; justify-content: center;
-    `;
-    
-    popup.innerHTML = `
-        <div style="background: white; border-radius: 12px; padding: 30px; max-width: 420px; width: 85%; box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
-            <div style="font-size: 18pt; font-weight: 600; margin-bottom: 5px; text-align: center;">"${song.title}"</div>
-            <div style="font-size: 13pt; color: #666; text-align: center; margin-bottom: 20px;">${song.artist}</div>
-            
-            <div style="margin-bottom: 12px;">
-                <label style="font-size: 12pt; color: #666; display: block; margin-bottom: 4px;">Ritmica</label>
-                <input type="text" id="editdetails-rhythmic" value="${rhythmic.replace(/"/g, '&quot;')}" placeholder="es. 4/4, swing, shuffle..."
-                    style="width: 100%; box-sizing: border-box; padding: 10px; font-size: 14pt; border: 1px solid #ddd; border-radius: 8px;">
-            </div>
-            <div style="display: flex; gap: 12px; margin-bottom: 20px;">
-                <div style="flex: 1;">
-                    <label style="font-size: 12pt; color: #666; display: block; margin-bottom: 4px;">Tonalità</label>
-                    <input type="text" id="editdetails-key" value="${key.replace(/"/g, '&quot;')}" maxlength="6" placeholder="es. Re, Mi-"
-                        style="width: 100%; box-sizing: border-box; padding: 10px; font-size: 14pt; border: 1px solid #ddd; border-radius: 8px;">
-                </div>
-                <div style="flex: 1;">
-                    <label style="font-size: 12pt; color: #666; display: block; margin-bottom: 4px;">BPM</label>
-                    <input type="number" id="editdetails-tempo" value="${tempo}" min="40" max="240" placeholder="es. 120"
-                        style="width: 100%; box-sizing: border-box; padding: 10px; font-size: 14pt; border: 1px solid #ddd; border-radius: 8px;">
-                </div>
-            </div>
-            <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-                <button onclick="document.getElementById('editdetails-popup').remove()"
-                    style="padding: 12px 20px; border: 1px solid #ddd; border-radius: 8px; font-size: 14pt; cursor: pointer; background: white;">Annulla</button>
-                <button onclick="saveEditedDetails(${song.id})"
-                    style="padding: 12px 20px; border: none; border-radius: 8px; font-size: 14pt; cursor: pointer; background: #3498db; color: white; font-weight: 600;">Salva</button>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(popup);
-    setTimeout(() => {
-        const first = document.getElementById('editdetails-rhythmic');
-        if (first) first.focus();
-    }, 100);
-}
-
-function saveEditedDetails(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    
-    const rhythmic = document.getElementById('editdetails-rhythmic').value.trim();
-    const key = document.getElementById('editdetails-key').value.trim();
-    const tempo = document.getElementById('editdetails-tempo').value.trim();
-    
-    const notes = [];
-    if (rhythmic) notes.push(rhythmic);
-    if (key) notes.push(key);
-    if (tempo) notes.push(tempo + ' BPM');
-    song.notes = notes.join(' | ');
-    
-    saveData();
-    if (syncEnabled && currentUser) {
-        saveToFirebaseImmediate();
-    }
-    
-    const popup = document.getElementById('editdetails-popup');
-    if (popup) popup.remove();
-    
-    // ✅ Aggiorna anche l'elenco pagine (così se torni all'indice o sfogli
-    // avanti/indietro trovi già i dati giusti), poi la riga visibile ora.
-    if (typeof generateAllPagesForBook === 'function') {
-        try { generateAllPagesForBook(); } catch (e) { console.warn('Rigenerazione Fullscreen fallita:', e); }
-    }
-    refreshDetailsLineOnly(songId);
-}
-
-// ✅ Modifica del TESTO della canzone direttamente in Fullscreen (icona "T"
-// sulla prima pagina). Si modifica solo dopo aver premuto Salva; se si preme
-// Annulla dopo aver scritto qualcosa, si chiede conferma prima di scartare.
-function showEditLyricsPopup(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    
-    const existing = document.getElementById('editlyrics-popup');
-    if (existing) existing.remove();
-    
-    const isMobile = window.innerWidth <= 768;
-    const popup = document.createElement('div');
-    popup.id = 'editlyrics-popup';
-    popup.style.cssText = `
-        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-        background: rgba(0,0,0,0.6); z-index: 99999;
-        display: flex; align-items: ${isMobile ? 'flex-start' : 'center'}; justify-content: center;
-        ${isMobile ? 'padding-top: 12px; box-sizing: border-box;' : ''}
-    `;
-    popup.innerHTML = `
-        <div style="position: relative; background: white; border-radius: 12px; padding: ${isMobile ? 16 : 24}px; max-width: 700px; width: ${isMobile ? 94 : 88}%; box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
-            <div style="font-size: ${isMobile ? 14 : 17}pt; font-weight: 600; text-align: center;">"${searchEscapeHtml(song.title)}"</div>
-            <div style="font-size: ${isMobile ? 11 : 13}pt; color: #666; text-align: center; margin-bottom: 10px;">${searchEscapeHtml(song.artist)}</div>
-            <textarea id="editlyrics-textarea" spellcheck="false"
-                style="width: 100%; box-sizing: border-box; padding: 10px; font-size: ${isMobile ? 13 : 15}pt; line-height: 1.35; border: 1px solid #ddd; border-radius: 8px; font-family: inherit; resize: none; height: ${isMobile ? '42vh' : '55vh'};">${searchEscapeHtml(song.lyrics)}</textarea>
-            <div style="display: flex; gap: 12px; justify-content: center; margin-top: 14px;">
-                <button id="editlyrics-cancel" style="padding: 12px 22px; border: 1px solid #ddd; border-radius: 8px; font-size: 14pt; cursor: pointer; background: white;">Annulla</button>
-                <button id="editlyrics-save" style="padding: 12px 22px; border: none; border-radius: 8px; font-size: 14pt; cursor: pointer; background: #3498db; color: white; font-weight: 600;">Salva</button>
-            </div>
-            <div id="editlyrics-confirm" style="display: none; position: absolute; inset: 0; background: rgba(255,255,255,0.97); border-radius: 12px; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center;">
-                <div style="font-size: 15pt; font-weight: 600; margin-bottom: 8px;">Scartare le modifiche?</div>
-                <div style="font-size: 12pt; color: #666; margin-bottom: 18px;">Hai cambiato il testo e non l'hai salvato.</div>
-                <div style="display: flex; gap: 12px;">
-                    <button id="editlyrics-keep" style="padding: 12px 20px; border: 1px solid #ddd; border-radius: 8px; font-size: 14pt; cursor: pointer; background: white;">Continua a scrivere</button>
-                    <button id="editlyrics-discard" style="padding: 12px 20px; border: none; border-radius: 8px; font-size: 14pt; cursor: pointer; background: #e74c3c; color: white; font-weight: 600;">Scarta</button>
-                </div>
-            </div>
-        </div>
-    `;
-    document.body.appendChild(popup);
-    
-    const textarea = document.getElementById('editlyrics-textarea');
-    const original = textarea.value;
-    const close = () => popup.remove();
-    
-    document.getElementById('editlyrics-cancel').addEventListener('click', () => {
-        if (textarea.value !== original) {
-            document.getElementById('editlyrics-confirm').style.display = 'flex';
-        } else {
-            close();
-        }
-    });
-    document.getElementById('editlyrics-keep').addEventListener('click', () => {
-        document.getElementById('editlyrics-confirm').style.display = 'none';
-        textarea.focus();
-    });
-    document.getElementById('editlyrics-discard').addEventListener('click', close);
-    document.getElementById('editlyrics-save').addEventListener('click', () => {
-        saveEditedLyrics(song.id, textarea.value, original);
-    });
-}
-
-function saveEditedLyrics(songId, newText, originalText) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    
-    const cleaned = newText.replace(/\s+$/, '');
-    if (!cleaned.trim()) {
-        alert('Il testo non può essere vuoto.');
-        return;
-    }
-    
-    const popup = document.getElementById('editlyrics-popup');
-    
-    // Nessuna modifica: chiudi e basta
-    if (newText === originalText || cleaned === song.lyrics) {
-        if (popup) popup.remove();
-        return;
-    }
-    
-    song.lyrics = cleaned;
-    saveData();
-    if (syncEnabled && currentUser) {
-        saveToFirebaseImmediate();
-    }
-    
-    if (popup) popup.remove();
-    
-    // Ricalcola le pagine e torna alla PRIMA pagina della canzone
-    try { generateAllPagesForBook(); } catch (e) { console.warn('Rigenerazione Fullscreen fallita:', e); }
-    const firstIdx = allFullscreenPages.findIndex(p => p.type === 'song' && p.songId === song.id && p.pageNum === 1);
-    if (firstIdx >= 0) {
-        currentFullscreenIndex = -1;  // forza il ridisegno anche se l'indice è lo stesso
-        showBookPage(firstIdx);
-    }
-}
-
-function showPerformanceNotePopup(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    
-    // Rimuovi popup esistente
-    const existing = document.getElementById('perfnote-popup');
-    if (existing) existing.remove();
-    
-    const popup = document.createElement('div');
-    popup.id = 'perfnote-popup';
-    popup.style.cssText = `
-        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-        background: rgba(0,0,0,0.6); z-index: 99999;
-        display: flex; align-items: center; justify-content: center;
-    `;
-    document.body.appendChild(popup);
-    
-    renderPerfNoteView(songId);
-}
-
-// ✅ Modalità VISUALIZZAZIONE (default all'apertura): mostra la nota già
-// scritta (o un messaggio se non c'è ancora), con un pulsante per passare
-// alla modifica solo quando serve davvero.
-function renderPerfNoteView(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    const popup = document.getElementById('perfnote-popup');
-    if (!popup) return;
-    
-    const currentNote = (song.performanceNote || '').trim();
-    const hasNote = !!currentNote;
-    
-    popup.innerHTML = `
-        <div style="background: white; border-radius: 12px; padding: 30px; max-width: 450px; width: 85%; box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
-            <div style="font-size: 18pt; font-weight: 600; margin-bottom: 5px; text-align: center;">"${song.title}"</div>
-            <div style="font-size: 13pt; color: #666; text-align: center; margin-bottom: 15px;">${song.artist}</div>
-            ${hasNote
-                ? `<div style="font-size: 14pt; white-space: pre-wrap; padding: 12px; background: #f8f9fa; border-radius: 8px; min-height: 60px;">${currentNote}</div>`
-                : `<div style="font-size: 13pt; color: #999; text-align: center; padding: 20px 0;">Nessuna nota inserita</div>`
-            }
-            <div style="display: flex; gap: 12px; justify-content: center; margin-top: 20px; flex-wrap: wrap;">
-                <button onclick="document.getElementById('perfnote-popup').remove()"
-                    style="padding: 12px 20px; border: 1px solid #ddd; border-radius: 8px; font-size: 14pt; cursor: pointer; background: white;">Chiudi</button>
-                <button onclick="renderPerfNoteEdit(${song.id})"
-                    style="padding: 12px 20px; border: none; border-radius: 8px; font-size: 14pt; cursor: pointer; background: #3498db; color: white; font-weight: 600;">${hasNote ? 'Modifica ✏️' : 'Inserisci ✏️'}</button>
-            </div>
-        </div>
-    `;
-}
-
-// ✅ Modalità MODIFICA: solo dopo aver premuto "Modifica"/"Inserisci"
-function renderPerfNoteEdit(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    const popup = document.getElementById('perfnote-popup');
-    if (!popup) return;
-    
-    const currentNote = song.performanceNote || '';
-    
-    popup.innerHTML = `
-        <div style="background: white; border-radius: 12px; padding: 30px; max-width: 450px; width: 85%; box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
-            <div style="font-size: 18pt; font-weight: 600; margin-bottom: 5px; text-align: center;">"${song.title}"</div>
-            <div style="font-size: 13pt; color: #666; text-align: center; margin-bottom: 15px;">${song.artist}</div>
-            <div style="font-size: 13pt; color: #666; margin-bottom: 8px; text-align: left;">Note (es. comincia senza batteria, doppia introduzione, ecc.):</div>
-            <textarea id="perfnote-textarea" rows="5" placeholder="Scrivi qui..."
-                style="width: 100%; box-sizing: border-box; padding: 10px; font-size: 14pt; border: 1px solid #ddd; border-radius: 8px; font-family: inherit; resize: vertical;">${currentNote}</textarea>
-            <div style="display: flex; gap: 12px; justify-content: center; margin-top: 20px; flex-wrap: wrap;">
-                <button onclick="renderPerfNoteView(${song.id})"
-                    style="padding: 12px 20px; border: 1px solid #ddd; border-radius: 8px; font-size: 14pt; cursor: pointer; background: white;">Annulla</button>
-                <button onclick="savePerformanceNote(${song.id})"
-                    style="padding: 12px 20px; border: none; border-radius: 8px; font-size: 14pt; cursor: pointer; background: #3498db; color: white; font-weight: 600;">Salva ✏️</button>
-            </div>
-        </div>
-    `;
-    document.getElementById('perfnote-textarea').focus();
-}
-
-function savePerformanceNote(songId) {
-    const song = songs.find(s => s.id === parseInt(songId));
-    if (!song) return;
-    
-    const textarea = document.getElementById('perfnote-textarea');
-    const noteText = textarea.value.trim();
-    
-    song.performanceNote = noteText;
-    saveData();
-    if (syncEnabled && currentUser) {
-        saveToFirebaseImmediate();
-    }
-    
-    updateNoteIconOnly(songId, !!noteText);
-    renderPerfNoteView(songId);  // ✅ torna alla visualizzazione dopo il salvataggio
-}
-
 function generateSongPagesForBook(song) {
     const pages = [];
-    const isMobileSongPage = window.innerWidth <= 768;
-    const detailsFontSize = isMobileSongPage ? 14 : 22;   // ✅ più piccolo, sta su una riga sola
-    const detailsIconSize = isMobileSongPage ? 16 : 26;   // ✅ icone più piccole
-    const detailsGap = isMobileSongPage ? 8 : 16;
     
     // Parse notes
     const noteParts = song.notes ? song.notes.split('|').map(s => s.trim()) : [];
@@ -7888,29 +7131,21 @@ function generateSongPagesForBook(song) {
         const isPref = isPreferito(song.id);
         const starIcon = isPref ? '⭐' : '☆';
         const starStyle = isPref ? 'color: #f39c12;' : 'color: #aaa;';
-        const hasNote = !!(song.performanceNote && song.performanceNote.trim());
-        const noteIcon = '✏️';
-        const noteStyle = hasNote ? '' : 'filter: grayscale(100%); opacity: 0.5;';
         
-        notesHtml = `<div id="details-line-${song.id}" style="font-size: ${detailsFontSize}pt; margin-top: 2px; margin-bottom: 2px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: ${detailsGap}px; white-space: nowrap;">
-            <span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer;">${parts.join(' <span style="color: black;">|</span> ')}</span>
-            <span id="star-btn-${song.id}" data-action="star" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${starStyle} line-height: 1;">${starIcon}</span>
-            <span id="note-btn-${song.id}" data-action="perfnote" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${noteStyle} line-height: 1;">${noteIcon}</span>
-            <span data-action="audio" style="cursor: pointer; font-size: ${detailsIconSize}pt; line-height: 1;">🎵</span>
+        notesHtml = `<div style="font-size: 22pt; margin-top: 2px; margin-bottom: 2px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 16px;">
+            <span>${parts.join(' <span style="color: black;">|</span> ')}</span>
+            <span id="star-btn-${song.id}" data-action="star" data-song-id="${song.id}" style="cursor: pointer; font-size: 26pt; ${starStyle} line-height: 1;">${starIcon}</span>
+            <span data-action="audio" style="cursor: pointer; font-size: 26pt; line-height: 1;">🎵</span>
         </div>`;
     } else {
         const isPref = isPreferito(song.id);
         const starIcon = isPref ? '⭐' : '☆';
         const starStyle = isPref ? 'color: #f39c12;' : 'color: #aaa;';
-        const hasNote = !!(song.performanceNote && song.performanceNote.trim());
-        const noteIcon = '✏️';
-        const noteStyle = hasNote ? '' : 'filter: grayscale(100%); opacity: 0.5;';
         
-        notesHtml = `<div id="details-line-${song.id}" style="font-size: ${detailsFontSize}pt; margin-top: 2px; margin-bottom: 2px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: ${detailsGap}px; white-space: nowrap;">
-            <span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer; color: #999;">[ Dettagli da aggiungere ]</span>
-            <span id="star-btn-${song.id}" data-action="star" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${starStyle} line-height: 1;">${starIcon}</span>
-            <span id="note-btn-${song.id}" data-action="perfnote" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${noteStyle} line-height: 1;">${noteIcon}</span>
-            <span data-action="audio" style="cursor: pointer; font-size: ${detailsIconSize}pt; line-height: 1;">🎵</span>
+        notesHtml = `<div style="font-size: 22pt; margin-top: 2px; margin-bottom: 2px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 16px;">
+            <span style="color: #999;">[ Dettagli da aggiungere ]</span>
+            <span id="star-btn-${song.id}" data-action="star" data-song-id="${song.id}" style="cursor: pointer; font-size: 26pt; ${starStyle} line-height: 1;">${starIcon}</span>
+            <span data-action="audio" style="cursor: pointer; font-size: 26pt; line-height: 1;">🎵</span>
         </div>`;
     }
     
@@ -7919,16 +7154,12 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
 //                                                           ^PDF  ^FULLSCREEN
     
     // Footer HTML con link
-    const footerFontSizeSong = isMobileSongPage ? 12 : 18;
-    const footerPaddingTopSong = isMobileSongPage ? 6 : 15;
-    const indexLabel = isMobileSongPage ? 'Elenco cantanti' : 'Torna ad Elenco cantanti';
-    const artistLabel = isMobileSongPage ? 'Cantante' : 'Torna al cantante';
     const footerHtml = `
-            <div style="position: absolute; bottom: 20px; left: 0; right: 0; display: grid; grid-template-columns: 1.5fr 1fr 1.5fr 1fr; gap: 10px; border-top: 1px solid black; padding-top: ${footerPaddingTopSong}px;">
-                <div style="text-align: center; cursor: pointer; font-size: ${footerFontSizeSong}pt; white-space: nowrap;" data-action="index">${indexLabel}</div>
-                <div style="text-align: center; cursor: pointer; font-size: ${footerFontSizeSong}pt; white-space: nowrap;" data-action="artist" data-artist="${song.artist}">${artistLabel}</div>
-                <div style="text-align: center; cursor: pointer; font-size: ${footerFontSizeSong}pt;" data-action="preferiti">Preferiti</div>
-                <div style="text-align: center; cursor: pointer; font-size: ${footerFontSizeSong}pt;" data-action="audio">🎵</div>
+            <div style="position: absolute; bottom: 20px; left: 0; right: 0; display: grid; grid-template-columns: 1.5fr 1fr 1.5fr 1fr; gap: 10px; border-top: 1px solid black; padding-top: 15px;">
+                <div style="text-align: center; cursor: pointer; font-size: 18pt;" data-action="index">Torna ad Elenco cantanti</div>
+                <div style="text-align: center; cursor: pointer; font-size: 18pt;" data-action="artist" data-artist="${song.artist}">Torna al cantante</div>
+                <div style="text-align: center; cursor: pointer; font-size: 18pt;" data-action="preferiti">Preferiti</div>
+                <div style="text-align: center; cursor: pointer; font-size: 18pt;" data-action="audio">🎵</div>
             </div>
         `;
     
@@ -7936,49 +7167,16 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
         let content = '';
         
         if (page.isFirst) {
-            let titleFontSize = isMobileSongPage ? 22 : 28;  // ✅ come il titolo di ELENCO CANTANTI
-            let titleDisplay = song.title.toUpperCase();
-            if (isMobileSongPage) {
-                // ✅ Il titolo deve SEMPRE restare su una riga sola (andare a
-                // capo scombussola lo spazio del testo sotto): riduci il font
-                // finché non ci sta, e se anche al minimo non basta, tronca
-                // con i puntini di sospensione mantenendo la virgoletta finale.
-                const availableTitleWidth = window.innerWidth - 40; // margini della pagina
-                const canvasTitle = document.createElement('canvas');
-                const ctxTitle = canvasTitle.getContext('2d');
-                const minTitleFontSize = 14;
-                let fits = false;
-                for (let size = titleFontSize; size >= minTitleFontSize; size -= 0.5) {
-                    ctxTitle.font = `bold ${size}pt "Times New Roman", serif`;
-                    titleFontSize = size;
-                    if (ctxTitle.measureText(`"${titleDisplay}"`).width <= availableTitleWidth) {
-                        fits = true;
-                        break;
-                    }
-                }
-                if (!fits) {
-                    ctxTitle.font = `bold ${minTitleFontSize}pt "Times New Roman", serif`;
-                    while (titleDisplay.length > 1 && ctxTitle.measureText(`"${titleDisplay}..."`).width > availableTitleWidth) {
-                        titleDisplay = titleDisplay.slice(0, -1);
-                    }
-                    titleDisplay = titleDisplay + '...';
-                }
-            }
-            const headerMinHeight = isMobileSongPage ? 95 : 0;  // ✅ altezza fissa: il testo comincia sempre nello stesso punto, a prescindere da quanto si rimpicciolisce il titolo
-            const tBoxSize = isMobileSongPage ? 22 : 30;
-            const tIconHtml = `<span data-action="edittext" data-song-id="${song.id}" title="Modifica testo" style="position: absolute; top: ${isMobileSongPage ? -6 : 0}px; right: 0; width: ${tBoxSize}px; height: ${tBoxSize}px; box-sizing: border-box; border: 1.5px solid #999; border-radius: 5px; color: #888; font-family: 'Times New Roman', Times, serif; font-weight: bold; font-size: ${isMobileSongPage ? 13 : 18}pt; line-height: ${tBoxSize - 3}px; text-align: center; cursor: pointer; background: white; z-index: 5;">T</span>`;
             content = `
-                <div style="position: relative; text-align: center; margin-bottom: 25px; ${headerMinHeight ? `min-height: ${headerMinHeight}px; display: flex; flex-direction: column; justify-content: center;` : ''}">
-                    ${tIconHtml}
-                    <div style="font-size: ${titleFontSize}pt; font-weight: bold; margin-bottom: 2px; ${isMobileSongPage ? 'white-space: nowrap;' : ''}">"${titleDisplay}"</div>
-                    <div style="font-size: ${isMobileSongPage ? 12 : 13}pt; margin-bottom: 2px;">(${song.artist.toUpperCase()})</div>
+                <div style="text-align: center; margin-bottom: 25px;">
+                    <div style="font-size: 28pt; font-weight: bold; margin-bottom: 2px;">"${song.title.toUpperCase()}"</div>
+                    <div style="font-size: 13pt; margin-bottom: 2px;">(${song.artist.toUpperCase()})</div>
                     ${notesHtml}
                 </div>
                 <div class="song-text" style="font-size: 19pt;">${page.lines.join('\n')}</div>
             `;
         } else {
-            const continuationMarginTop = isMobileSongPage ? 4 : 20;  // ✅ meno spazio in alto: il testo comincia prima
-            content = `<div class="song-text" style="margin-top: ${continuationMarginTop}px; font-size: 19pt;">${page.lines.join('\n')}</div>`;
+            content = `<div class="song-text" style="margin-top: 20px; font-size: 19pt;">${page.lines.join('\n')}</div>`;
         }
         
         // Aggiungi footer solo se è l'ultima pagina
@@ -8166,7 +7364,6 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
             inPreferitiFullscreen = true;
             if (filterCategoryId !== 'all') filterCategoryId = parseInt(filterCategoryId);
             const previewContent = document.getElementById('preview-content');
-            const isMobilePrefFS = window.innerWidth <= 768;  // ✅ solo iPhone: stile compatto come ELENCO CANTANTI
             
             // Salva posizione scroll pillole prima del re-render
             const existingScroll = previewContent.querySelector('.hide-scrollbar');
@@ -8191,19 +7388,18 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
             });
             
             // Crea pulsanti filtro categorie (solo una riga)
-            const prefPillFontSize = isMobilePrefFS ? 12 : 14;
             const filterButtons = `
                 <div style="margin-bottom: 10px;">
                     <div style="overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; scrollbar-width: none; -ms-overflow-style: none;" class="hide-scrollbar">
                         <div style="display: inline-flex; background: #f0f0f0; border: 1px solid #ddd; border-radius: 8px; padding: 3px; gap: 0;">
-                            <div style="padding: 6px 18px; font-size: ${prefPillFontSize}pt; cursor: pointer; white-space: nowrap; border-radius: 5px;
+                            <div style="padding: 6px 18px; font-size: 14pt; cursor: pointer; white-space: nowrap; border-radius: 5px;
                                 ${filterCategoryId === 'all' ? 'background: #e0e0e0; color: #333; font-weight: 600;' : 'color: #666; font-weight: 600;'}"
                                 data-action="preferiti-filter" data-filter="all"
                                 ontouchstart="void(0)" onclick="showPreferitiInFullscreen('all')">Tutti</div>
                             ${categories.map(cat => {
                                 const color = cat.color || '#f39c12';
                                 const isActive = filterCategoryId === cat.id;
-                                return `<div style="padding: 6px 18px; font-size: ${prefPillFontSize}pt; cursor: pointer; white-space: nowrap; border-radius: 5px;
+                                return `<div style="padding: 6px 18px; font-size: 14pt; cursor: pointer; white-space: nowrap; border-radius: 5px;
                                     ${isActive ? `background: ${color}; color: white; font-weight: 600;` : `color: ${color}; font-weight: 600;`}"
                                     data-action="preferiti-filter" data-filter="${cat.id}"
                                     ontouchstart="void(0)" onclick="showPreferitiInFullscreen(${cat.id})">${cat.name}</div>`;
@@ -8215,7 +7411,6 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
             
             // Font dinamico per titoli
             function getPrefTitleFontSizeFS(title) {
-                if (isMobilePrefFS) return 13;  // +1pt
                 const len = title.length;
                 if (len > 35) return 15;
                 if (len > 28) return 16;
@@ -8224,61 +7419,37 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
                 return 19;
             }
             
-            const prefRowHeight = isMobilePrefFS ? 36 : 62;  // ridotto uniformemente (era 42): tutte le righe uguali, per non sfasare le pagine
-            const prefArtistFontSize = isMobilePrefFS ? 10 : 13;
-            const prefLetterFontSize = isMobilePrefFS ? 14 : 20;
-            
             // ITEM: modalità A-Z Titolo (titolo + cantante sotto)
             function renderPrefSongItemFS(song) {
-                if (isMobilePrefFS) {
-                    // ✅ Su iPhone: titolo + cantante sotto, compatti (come richiesto),
-                    // una canzone per riga a piena larghezza (vedi colonna unica sotto).
-                    return `
-                        <div class="song-link" data-song-id="${song.id}"
-                            style="cursor: pointer; padding-left: 8px; border-left: 2px solid #cccccc; display: block; width: 100%; box-sizing: border-box; height: ${prefRowHeight}px; overflow: hidden;">
-                            <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15;">
-                                <span style="font-weight: normal; font-size: ${getPrefTitleFontSizeFS(song.title)}pt;">${song.title.toUpperCase()}</span>
-                            </div>
-                            <div style="font-size: ${prefArtistFontSize}pt; color: #666; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15;">${song.artist.toUpperCase()}</div>
-                        </div>
-                    `;
-                }
                 return `
                     <div class="song-link" data-song-id="${song.id}"
                         style="cursor: pointer; padding-left: 8px; border-left: 2px solid #cccccc; display: block; width: 100%; box-sizing: border-box; height: 62px; overflow: hidden;">
                         <div style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                             <span style="font-weight: normal; font-size: ${getPrefTitleFontSizeFS(song.title)}pt;">${song.title.toUpperCase()}</span>
                         </div>
-                        <div style="font-size: ${prefArtistFontSize}pt; color: #666; font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${song.artist.toUpperCase()}</div>
+                        <div style="font-size: 13pt; color: #666; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${song.artist.toUpperCase()}</div>
                     </div>
                 `;
             }
             
             // SEPARATORE lettera alfabetica
             function renderLetterSeparator(letter) {
-                return `<div style="background: #cccccc; padding: 2px 0 2px 8px; font-weight: bold; font-size: ${prefLetterFontSize}pt; height: ${prefLetterHeight}px; line-height: ${prefLetterHeight}px; display: flex; align-items: center; box-sizing: border-box;">${letter}</div>`;
+                return `<div style="background: #cccccc; padding: 2px 0 2px 8px; font-weight: bold; font-size: 20pt; height: 62px; line-height: 62px; display: flex; align-items: center; box-sizing: border-box;">${letter}</div>`;
             }
             
             // Calcola righe per pagina usando altezza reale schermo
             const screenHeight = window.innerHeight;
-            const prefItemHeight = prefRowHeight;
-            const prefLetterHeight = prefRowHeight;  // ✅ stessa altezza delle righe canzone: evita che pagine con più/meno cambi di lettera abbiano un numero diverso di righe visibili
-            const prefHeaderFirst = isMobilePrefFS ? 110 : 178;  // spazio header prima pagina
-            const prefHeaderOther = isMobilePrefFS ? 20 : 58;   // spazio header pagine successive
-            // ✅ Riserva per il footer (mai considerata finora): la prima pagina
-            // si sovrapponeva di poco (~1mm = circa 1 riga), le successive di più
-            // (~2-3mm), quindi qui la riserva è maggiore.
-            const prefFooterReserveFirst = isMobilePrefFS ? 55 : 0;
-            const prefFooterReserveOther = isMobilePrefFS ? 39 : 0;  // -36 (1 riga) rispetto a 75
-            const prefMaxHeightFirst = screenHeight - prefHeaderFirst - prefFooterReserveFirst;
-            const prefMaxHeightOther = screenHeight - prefHeaderOther - prefFooterReserveOther;
+            const prefItemHeight = 62;
+            const prefLetterHeight = 62;  // uguale a prefItemHeight per allineamento perfetto
+            const prefHeaderFirst = 178;  // spazio header prima pagina
+            const prefHeaderOther = 58;   // spazio header pagine successive
+            const prefMaxHeightFirst = screenHeight - prefHeaderFirst;
+            const prefMaxHeightOther = screenHeight - prefHeaderOther;
             
             // Estrae la prima lettera ignorando simboli non alfabetici ('O → O)
             function getFirstLetter(title) {
                 const cleaned = title.replace(/^[^a-zA-ZÀ-ÿ0-9]+/, '');
-                const letter = (cleaned.charAt(0) || title.charAt(0)).toUpperCase();
-                // ✅ Rimuove l'accento (É, È → E) così finiscono nella stessa barra
-                return letter.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                return cleaned.charAt(0).toUpperCase() || title.charAt(0).toUpperCase();
             }
             
             // =============================================
@@ -8307,12 +7478,11 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
                 const pages = [];
                 let itemIndex = 0;
                 let isFirstPage = true;
-                const numCols = isMobilePrefFS ? 1 : 2;  // ✅ una sola colonna su iPhone: titoli lunghi, una canzone per riga
                 
                 while (itemIndex < items.length) {
                     const maxH = isFirstPage ? maxHeightFirst : maxHeightOther;
-                    const cols = Array.from({ length: numCols }, () => []);
-                    let colHeights = new Array(numCols).fill(0);
+                    const cols = [[], []];
+                    let colHeights = [0, 0];
                     let currentCol = 0;
                     
                     while (itemIndex < items.length) {
@@ -8320,8 +7490,8 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
                         const h = item.height;
                         
                         if (colHeights[currentCol] + h > maxH) {
-                            if (currentCol < numCols - 1) {
-                                currentCol++;
+                            if (currentCol === 0) {
+                                currentCol = 1;
                             } else {
                                 break; // pagina piena
                             }
@@ -8331,8 +7501,8 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
                         if (item.type === 'letter' && itemIndex + 1 < items.length) {
                             const nextItem = items[itemIndex + 1];
                             if (colHeights[currentCol] + h + nextItem.height > maxH) {
-                                if (currentCol < numCols - 1) {
-                                    currentCol++;
+                                if (currentCol === 0) {
+                                    currentCol = 1;
                                 } else {
                                     break;
                                 }
@@ -8366,13 +7536,13 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
                     return renderPrefSongItemFS(item.song);
                 }
                 if (item.type === 'artist') {
-                    return `<div style="padding-left: 8px; border-left: 2px solid #cccccc; height: ${prefRowHeight}px; display: flex; align-items: center; box-sizing: border-box;">
-                        <span style="font-size: ${isMobilePrefFS ? 12 : 17}pt; font-weight: 600;">${item.artistSort.toUpperCase()}</span>
+                    return `<div style="padding-left: 8px; border-left: 2px solid #cccccc; height: 62px; display: flex; align-items: center; box-sizing: border-box;">
+                        <span style="font-size: 17pt; font-weight: 600;">${item.artistSort.toUpperCase()}</span>
                     </div>`;
                 }
                 if (item.type === 'song-indented') {
                     return `<div class="song-link" data-song-id="${item.song.id}"
-                        style="cursor: pointer; padding-left: ${isMobilePrefFS ? 16 : 24}px; border-left: 2px solid #cccccc; display: block; width: 100%; box-sizing: border-box; height: ${prefRowHeight}px; overflow: hidden; display: flex; align-items: center;">
+                        style="cursor: pointer; padding-left: 24px; border-left: 2px solid #cccccc; display: block; width: 100%; box-sizing: border-box; height: 62px; overflow: hidden; display: flex; align-items: center;">
                         <span style="font-size: ${getPrefTitleFontSizeFS(item.song.title)}pt; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${item.song.title.toUpperCase()}</span>
                     </div>`;
                 }
@@ -8384,17 +7554,13 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
             // =============================================
             const prefPages = [];
             
-            const prefTitleFontSize = isMobilePrefFS ? 22 : 26;  // ✅ come il titolo di ELENCO CANTANTI
-            const prefFooterFontSize = isMobilePrefFS ? 13 : 18;
-            const prefFooterLabel = isMobilePrefFS ? 'Elenco cantanti' : 'Torna ad Elenco cantanti';
-            
             if (preferitiSongs.length === 0) {
                 prefPages.push(`
-                    <div style="text-align: center; font-size: ${prefTitleFontSize}pt; font-weight: bold; border-top: 2px solid black; border-bottom: 2px solid black; padding: 10px 0; margin-bottom: 5px;">PREFERITI</div>
+                    <div style="text-align: center; font-size: 26pt; font-weight: bold; border-top: 2px solid black; border-bottom: 2px solid black; padding: 10px 0; margin-bottom: 5px;">PREFERITI</div>
                     ${filterButtons}
                     <div style="text-align: center; color: #999; font-size: 16pt; margin-top: 30px;">Nessuna canzone trovata</div>
                     <div style="position: absolute; bottom: 20px; left: 0; right: 0; border-top: 1px solid black; padding-top: 15px; text-align: center;">
-                        <span style="cursor: pointer; font-size: ${prefFooterFontSize}pt; white-space: nowrap;" data-action="index">${prefFooterLabel}</span>
+                        <span style="cursor: pointer; font-size: 16pt;" data-action="index">Torna ad Elenco cantanti</span>
                     </div>
                 `);
             } else {
@@ -8402,20 +7568,22 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
                 const pages = distributeItems(items, prefMaxHeightFirst, prefMaxHeightOther);
                 
                 pages.forEach((page, pageIdx) => {
-                    const columnsHtml = page.cols.map(col => `<div style="min-width: 0; overflow: hidden;">${col.map(renderItem).join('')}</div>`).join('');
+                    const col0Html = page.cols[0].map(renderItem).join('');
+                    const col1Html = page.cols[1].map(renderItem).join('');
                     
                     const headerHtml = page.isFirst ? `
-                        <div style="text-align: center; font-size: ${prefTitleFontSize}pt; font-weight: bold; border-top: 2px solid black; border-bottom: 2px solid black; padding: 10px 0; margin-bottom: 5px;">PREFERITI</div>
+                        <div style="text-align: center; font-size: 26pt; font-weight: bold; border-top: 2px solid black; border-bottom: 2px solid black; padding: 10px 0; margin-bottom: 5px;">PREFERITI</div>
                         ${filterButtons}
                     ` : '';
                     
                     prefPages.push(`
                         ${headerHtml}
-                        <div style="display: grid; grid-template-columns: ${isMobilePrefFS ? '1fr' : '1fr 1fr'}; column-gap: ${isMobilePrefFS ? 12 : 30}px; width: 100%; box-sizing: border-box;">
-                            ${columnsHtml}
+                        <div style="display: grid; grid-template-columns: 1fr 1fr; column-gap: 30px; width: 100%; box-sizing: border-box;">
+                            <div>${col0Html}</div>
+                            <div>${col1Html}</div>
                         </div>
                         <div style="position: absolute; bottom: 20px; left: 0; right: 0; border-top: 1px solid black; padding-top: 15px; text-align: center;">
-                            <span style="cursor: pointer; font-size: ${prefFooterFontSize}pt; white-space: nowrap;" data-action="index">${prefFooterLabel}</span>
+                            <span style="cursor: pointer; font-size: 18pt;" data-action="index">Torna ad Elenco cantanti</span>
                         </div>
                     `);
                 });
@@ -8709,70 +7877,6 @@ function addFullscreenLinkHandlers() {
             const songId = parseInt(star.getAttribute('data-song-id'));
             showFavouritePopup(songId);
         });
-    });
-    
-    // Handler per icona note di scena
-    document.querySelectorAll('[data-action="perfnote"]').forEach(noteBtn => {
-        let touchStartTime = 0;
-        let touchStartPos = { x: 0, y: 0 };
-        
-        noteBtn.addEventListener('touchstart', (e) => {
-            touchStartTime = Date.now();
-            touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        }, { passive: true });
-        
-        noteBtn.addEventListener('touchend', (e) => {
-            const duration = Date.now() - touchStartTime;
-            const diffX = Math.abs(e.changedTouches[0].clientX - touchStartPos.x);
-            const diffY = Math.abs(e.changedTouches[0].clientY - touchStartPos.y);
-            if (duration < 400 && diffX < 15 && diffY < 15) {
-                e.preventDefault();
-                e.stopPropagation();
-                const songId = parseInt(noteBtn.getAttribute('data-song-id'));
-                showPerformanceNotePopup(songId);
-            }
-        });
-        
-        // Click per desktop
-        noteBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const songId = parseInt(noteBtn.getAttribute('data-song-id'));
-            showPerformanceNotePopup(songId);
-        });
-    });
-    
-    // Handler per la riga Dettagli (ritmica | tonalità | bpm): tocco/click apre la modifica
-    document.querySelectorAll('[data-action="editdetails"]').forEach(detailsEl => {
-        let touchStartTime = 0;
-        let touchStartPos = { x: 0, y: 0 };
-        
-        detailsEl.addEventListener('touchstart', (e) => {
-            touchStartTime = Date.now();
-            touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        }, { passive: true });
-        
-        detailsEl.addEventListener('touchend', (e) => {
-            const duration = Date.now() - touchStartTime;
-            const diffX = Math.abs(e.changedTouches[0].clientX - touchStartPos.x);
-            const diffY = Math.abs(e.changedTouches[0].clientY - touchStartPos.y);
-            if (duration < 400 && diffX < 15 && diffY < 15) {
-                e.preventDefault();
-                e.stopPropagation();
-                const songId = parseInt(detailsEl.getAttribute('data-song-id'));
-                showEditDetailsPopup(songId);
-            }
-        });
-        
-        detailsEl.addEventListener('click', (e) => {
-            e.stopPropagation();
-            const songId = parseInt(detailsEl.getAttribute('data-song-id'));
-            showEditDetailsPopup(songId);
-        });
-    });
-    
-    // Handler per la "T": modifica del testo della canzone
-    document.querySelectorAll('[data-action="edittext"]').forEach(tEl => {
-        bindTapHandler(tEl, (id) => showEditLyricsPopup(id));
     });
     
     // Handler per "Torna all'indice"
