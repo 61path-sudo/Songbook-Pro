@@ -2554,9 +2554,110 @@ document.addEventListener('keydown', (e) => {
     }
 });
 
+// =====================================================================
+// SINCRONIZZAZIONE AUTOMATICA (senza finestra di confronto)
+// Ogni canzone ricorda quando è stata modificata l'ultima volta
+// (song.updatedAt). Quando i dispositivi si confrontano, per ogni canzone
+// vince la versione PIÙ RECENTE. Le canzoni cancellate vengono ricordate
+// ("lapidi") così la cancellazione arriva anche sugli altri dispositivi.
+// =====================================================================
+const SONG_SIGS_KEY = 'songbookSigs';
+const DELETED_KEY = 'songbookDeleted';
+const DEVICE_ID_KEY = 'songbookDeviceId';
+
+function songSignature(s) {
+    return JSON.stringify([s.title, s.artist, s.artistSort, s.lyrics, s.notes, s.performanceNote || '']);
+}
+
+function getDeviceId() {
+    let id = localStorage.getItem(DEVICE_ID_KEY);
+    if (!id) {
+        id = 'dev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        localStorage.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+}
+
+function loadSongSigs() {
+    try {
+        const raw = localStorage.getItem(SONG_SIGS_KEY);
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+}
+
+function loadDeletedList() {
+    try {
+        const raw = localStorage.getItem(DELETED_KEY);
+        const arr = raw ? JSON.parse(raw) : [];
+        return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+}
+
+function saveDeletedList(arr) {
+    try { localStorage.setItem(DELETED_KEY, JSON.stringify(arr)); } catch (e) {}
+}
+
+// Memorizza lo stato attuale delle canzoni come "pulito" (senza datare nulla)
+function markSongsClean() {
+    const sigs = {};
+    songs.forEach(s => { sigs[String(s.id)] = songSignature(s); });
+    try { localStorage.setItem(SONG_SIGS_KEY, JSON.stringify(sigs)); } catch (e) {}
+}
+
+// Chiamata a ogni salvataggio: data le canzoni cambiate e registra quelle cancellate
+function stampChangedSongs() {
+    const sigs = loadSongSigs();
+    if (!sigs) {            // primo avvio con questa versione: solo fotografia, niente date
+        markSongsClean();
+        return;
+    }
+    const now = Date.now();
+    const next = {};
+    const present = new Set();
+    const stampedIds = [];
+    songs.forEach(s => {
+        const id = String(s.id);
+        present.add(id);
+        const sig = songSignature(s);
+        next[id] = sig;
+        if (sigs[id] !== sig) {
+            s.updatedAt = now;
+            stampedIds.push(id);
+        }
+    });
+    
+    let deleted = loadDeletedList();
+    let deletedChanged = false;
+    
+    // Canzone modificata/ripristinata dopo una cancellazione: la lapide non vale più
+    if (stampedIds.length && deleted.length) {
+        const before = deleted.length;
+        deleted = deleted.filter(d => !stampedIds.includes(String(d.id)));
+        if (deleted.length !== before) deletedChanged = true;
+    }
+    
+    // Canzoni sparite rispetto all'ultimo salvataggio = cancellate da te.
+    // (Protezione: se sparisce quasi tutto di colpo non è una cancellazione vera.)
+    const oldIds = Object.keys(sigs);
+    const removed = oldIds.filter(id => !present.has(id));
+    if (songs.length > 0 && removed.length > 0 && removed.length <= Math.max(10, Math.floor(oldIds.length * 0.3))) {
+        removed.forEach(id => {
+            if (!deleted.some(d => String(d.id) === id)) {
+                deleted.push({ id: id, at: now });
+                deletedChanged = true;
+            }
+        });
+    }
+    
+    if (deletedChanged) saveDeletedList(deleted);
+    try { localStorage.setItem(SONG_SIGS_KEY, JSON.stringify(next)); } catch (e) {}
+}
+
 function saveData() {
+    try { stampChangedSongs(); } catch (e) { console.warn('stampChangedSongs fallita:', e); }
     try {
         localStorage.setItem('songbookData', JSON.stringify(songs));
+
         console.log(`Salvate ${songs.length} canzoni`);
     } catch (error) {
         console.error('Errore nel salvataggio dei dati:', error);
@@ -4984,6 +5085,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     loadData();
+    if (!loadSongSigs()) { markSongsClean(); }   // punto di partenza per datare le modifiche future
     loadPreferitiData();
 
 // Rileva quando torni online
@@ -6083,7 +6185,7 @@ window.firebaseGetRedirectResult = async function() {
 
 // Attiva listener dopo login
     setTimeout(() => {
-        if (currentUser && syncEnabled && !window.syncListener) {
+        if (false && currentUser && syncEnabled && !window.syncListener) {   // listener vecchio disattivato: usa quello di loadFromFirebase
             console.log('🔧 Attivo listener real-time...');
             
             const metaDoc = window.firebaseDoc(window.firebaseDb, 'users', currentUser.uid);
@@ -6256,6 +6358,7 @@ function saveToFirebaseImmediate() {
     window.savingToCloudStartedAt = now;
     const timestamp = new Date().toISOString();
     localStorage.setItem('lastModified', timestamp);
+    localStorage.setItem('lastSyncedCloud', timestamp);
     
     if (syncTimeout) {
         clearTimeout(syncTimeout);
@@ -6273,6 +6376,8 @@ function saveToFirebaseImmediate() {
             preferiti: preferiti,
             lastModified: timestamp,
             songsModified: timestamp,        // ← aggiunto
+            deleted: loadDeletedList(),
+            writerId: getDeviceId(),
             deviceInfo: navigator.userAgent,
             totalSongs: songs.length
         })
@@ -6345,8 +6450,107 @@ async function smartMerge(cloudSongs, localSongs) {
     return { added, modified, localOnly };
 }
 
+// Unisce cloud e locale: per ogni canzone vince la versione più recente
+// (a parità di data, vince il cloud). Le lapidi cancellano le canzoni eliminate.
+function mergeSongsAuto(cloudSongs, localSongs, cloudDeleted) {
+    const tomb = new Map();
+    loadDeletedList().concat(Array.isArray(cloudDeleted) ? cloudDeleted : []).forEach(d => {
+        const k = String(d.id);
+        tomb.set(k, Math.max(tomb.get(k) || 0, d.at || 0));
+    });
+    
+    const cm = new Map(cloudSongs.map(s => [String(s.id), s]));
+    const lm = new Map(localSongs.map(s => [String(s.id), s]));
+    const order = localSongs.map(s => String(s.id));
+    cloudSongs.forEach(s => { if (!lm.has(String(s.id))) order.push(String(s.id)); });
+    
+    const result = [];
+    order.forEach(id => {
+        const c = cm.get(id), l = lm.get(id);
+        let pick;
+        if (c && l) {
+            if (songSignature(c) === songSignature(l)) {
+                pick = Object.assign({}, l);
+                const u = Math.max(c.updatedAt || 0, l.updatedAt || 0);
+                if (u) pick.updatedAt = u;
+            } else {
+                const lu = l.updatedAt || 0, cu = c.updatedAt || 0;
+                pick = Object.assign({}, lu > cu ? l : c);   // parità: vince il cloud
+            }
+        } else {
+            pick = Object.assign({}, c || l);
+        }
+        if (tomb.has(id) && tomb.get(id) >= (pick.updatedAt || 0)) return;   // cancellata
+        result.push(pick);
+    });
+    
+    // Pulizia lapidi vecchie (oltre 180 giorni) e limite di quantità
+    const limit = Date.now() - 180 * 24 * 3600 * 1000;
+    let deleted = Array.from(tomb.entries()).map(([id, at]) => ({ id: id, at: at })).filter(d => d.at > limit);
+    if (deleted.length > 1000) deleted = deleted.sort((a, b) => b.at - a.at).slice(0, 1000);
+    
+    const sameAs = (a, b) => {
+        if (a.length !== b.length) return false;
+        const bm = new Map(b.map(s => [String(s.id), s]));
+        return a.every(s => {
+            const o = bm.get(String(s.id));
+            return o && songSignature(o) === songSignature(s) && (o.updatedAt || 0) === (s.updatedAt || 0);
+        });
+    };
+    const cloudDelIds = new Set((Array.isArray(cloudDeleted) ? cloudDeleted : []).map(d => String(d.id)));
+    
+    return {
+        songs: result,
+        deleted: deleted,
+        changedLocal: !sameAs(result, localSongs),
+        needUpload: !sameAs(result, cloudSongs) || deleted.some(d => !cloudDelIds.has(String(d.id)))
+    };
+}
+
+function refreshAfterCloudChange() {
+    const perfTab = document.getElementById('performance-tab');
+    const inFullscreen = perfTab && perfTab.classList.contains('fullscreen-active');
+    // Durante l'uso in Fullscreen non tocchiamo le pagine: si aggiornano alla prossima apertura
+    if (!inFullscreen && typeof generateAllPagesForBook === 'function') {
+        try { generateAllPagesForBook(); } catch (e) { console.warn('Rigenerazione Fullscreen fallita:', e); }
+    }
+    const manageTab = document.getElementById('manage-tab');
+    if (manageTab && manageTab.classList.contains('active')) {
+        updateManage();
+    }
+}
+
+// Applica i dati arrivati dal cloud, senza chiedere nulla
+function applyCloudData(data) {
+    const cloudSongs = data.songs || [];
+    const res = mergeSongsAuto(cloudSongs, songs, data.deleted);
+    
+    if (res.changedLocal) {
+        // Copia di sicurezza di com'era prima dell'aggiornamento (solo l'ultima)
+        try {
+            localStorage.setItem('songbookBackupPreSync', JSON.stringify({ at: new Date().toISOString(), songs: songs }));
+        } catch (e) { console.warn('Backup pre-sync non salvato:', e); }
+        songs = res.songs;
+        markSongsClean();
+        saveDeletedList(res.deleted);
+        saveData();
+        refreshAfterCloudChange();
+    } else {
+        saveDeletedList(res.deleted);
+    }
+    
+    localStorage.setItem('lastSyncedCloud', data.lastModified || '');
+    
+    if (res.needUpload) {
+        saveToFirebaseImmediate();    // il locale ha qualcosa di più recente: lo mando al cloud
+    } else {
+        setSyncStatus('synced');
+    }
+}
+
 function loadFromFirebase() {
     if (!currentUser) return;
+
     
     setSyncStatus('syncing');
     
@@ -6372,36 +6576,8 @@ function loadFromFirebase() {
                     return;
                 }
                 
-                // Cloud pieno, locale vuoto → scarica dal cloud
-                if (cloudSongs.length > 0 && songs.length === 0) {
-                    console.log('Locale vuoto, scarico dal cloud...');
-                    songs = cloudSongs;
-                    saveData();
-                    localStorage.setItem('lastModified', cloudTimestamp);
-                    setSyncStatus('synced');
-                    
-                    if (document.getElementById('manage-tab').classList.contains('active')) {
-                        updateManage();
-                    }
-                    return;
-                }
-                
-                // Entrambi hanno dati → verifica differenze
-                if (songs.length > 0 && cloudSongs.length > 0) {
-                    const diff = await smartMerge(cloudSongs, songs);
-                    const totalChanges = diff.added.length + diff.modified.length + diff.localOnly.length;
-                    
-                    if (totalChanges === 0) {
-                        console.log('Già sincronizzato perfettamente');
-                        setSyncStatus('synced');
-                        return;
-                    }
-                    
-                    // Ci sono differenze → mostra modal
-                    showMergeModal(diff, cloudSongs, cloudTimestamp, data.deviceInfo);
-                } else {
-                    setSyncStatus('synced');
-                }
+                // Unione automatica (anche se il locale è vuoto): vince la canzone più recente
+                applyCloudData(data);
                 
             } else {
                 console.log('Primo accesso, salvo dati locali su cloud...');
@@ -6421,71 +6597,36 @@ function loadFromFirebase() {
                     if (!docSnap.exists()) return;
                     
                     const data = docSnap.data();
-                    const cloudTimestamp = data.lastModified;
-                    const localTimestamp = localStorage.getItem('lastModified');
-                    
                     if (window.isSavingToCloud) return;
                     
+                    // Scritture fatte da questo stesso dispositivo: niente da fare
+                    if (data.writerId && data.writerId === getDeviceId()) return;
+                    // Già applicato questo stato del cloud
+                    if ((data.lastModified || '') === localStorage.getItem('lastSyncedCloud')) return;
+                    
+                    console.log('🔄 Aggiornamenti dal cloud in tempo reale');
+                    setSyncStatus('syncing');
+                    
+                    // Categorie e preferiti: come prima, si prende il cloud se è più recente
+                    const cloudTimestamp = data.lastModified;
+                    const localTimestamp = localStorage.getItem('lastModified');
                     if (cloudTimestamp && localTimestamp && cloudTimestamp > localTimestamp) {
-                        console.log('🔄 Aggiornamenti dal cloud in tempo reale');
-                        setSyncStatus('syncing');
-                        
-                        // ✅ Aggiorna categories e preferiti in tempo reale
                         const cloudCategories = data.categories || [];
                         const cloudPreferiti = data.preferiti || [];
-                        
                         if (cloudCategories.length > 0 || cloudPreferiti.length > 0) {
                             categories = cloudCategories;
                             preferiti = cloudPreferiti;
                             localStorage.setItem('songbookCategories', JSON.stringify(categories));
                             localStorage.setItem('songbookPreferiti', JSON.stringify(preferiti));
-                            console.log('✅ Categories/preferiti aggiornati dal cloud');
-                            
-                            // Aggiorna UI se siamo nella tab Preferiti
                             if (document.getElementById('preferiti-tab').classList.contains('active')) {
                                 updateCategoriesList();
                                 updatePreferitiList();
                             }
                         }
-                        
-                        // Gestione canzoni (invariata)
-                        const cloudSongs = data.songs || [];
-                        
-                        // Se sono cambiate SOLO categories/preferiti (non le canzoni)
-                        // aggiorna timestamp e non mostrare modal merge
-                        const songsTimestamp = data.songsModified || cloudTimestamp;
-                        const localSongsTimestamp = localStorage.getItem('lastSongsModified') || localTimestamp;
-                        
-                        if (songsTimestamp <= localSongsTimestamp) {
-                            localStorage.setItem('lastModified', cloudTimestamp);
-                            setSyncStatus('synced');
-                            return;
-                        }
-                        
-                        let modalShown = false;
-                        
-                        const timeoutId = setTimeout(() => {
-                            if (!modalShown) {
-                                modalShown = true;
-                                showMergeModal({added: [], modified: [], localOnly: []}, cloudSongs, cloudTimestamp, data.deviceInfo);
-                            }
-                        }, 2000);
-                        
-                        smartMerge(cloudSongs, songs).then(diff => {
-                            clearTimeout(timeoutId);
-                            if (!modalShown) {
-                                modalShown = true;
-                                showMergeModal(diff, cloudSongs, cloudTimestamp, data.deviceInfo);
-                            }
-                        }).catch(error => {
-                            clearTimeout(timeoutId);
-                            console.error('Errore smartMerge:', error);
-                            if (!modalShown) {
-                                modalShown = true;
-                                showMergeModal({added: [], modified: [], localOnly: []}, cloudSongs, cloudTimestamp, data.deviceInfo);
-                            }
-                        });
                     }
+                    
+                    // Canzoni: unione automatica, vince la più recente
+                    applyCloudData(data);
                 }, (error) => {
                     console.error('Errore listener:', error);
                     setSyncStatus('offline');
