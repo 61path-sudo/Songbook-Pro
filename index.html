@@ -2577,15 +2577,21 @@ function saveData() {
     // Controlla se siamo in modalità modifica
     if (window.editingSongId) {
         // MODIFICA: rimuovi la vecchia versione e aggiungi la nuova
+        // (conservando la nota di scena ✏️, che il modulo non gestisce)
+        const previousSong = songs.find(s => s.id === window.editingSongId);
         songs = songs.filter(s => s.id !== window.editingSongId);
-        songs.push({
+        const editedSong = {
             id: window.editingSongId,
             title: title,
             artist: artist,
             artistSort: artistSort,
             notes: notesString,
             lyrics: lyrics
-        });
+        };
+        if (previousSong && previousSong.performanceNote) {
+            editedSong.performanceNote = previousSong.performanceNote;
+        }
+        songs.push(editedSong);
         
         saveData();
         
