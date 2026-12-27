@@ -2013,6 +2013,18 @@ function getLineHeight(text) {
             // rendeva instabile la taratura perché aggiungeva un'altra variabile
             // da bilanciare insieme alle altre.
             firstPageEndIndex = reducedEndIndex;
+            
+            // ✅ FULLSCREEN: se tutto il testo entra nella pagina ma non insieme
+            // al piè di pagina, NON spostare sulla pagina dopo un blocco di
+            // righe (lasciando un buco in fondo): riempi la pagina fino in
+            // fondo e lascia alla pagina successiva solo l'ultima riga.
+            if (isFullscreen && firstPageEndIndex < lines.length) {
+                let lastTextIdx = lines.length - 1;
+                while (lastTextIdx > 0 && lines[lastTextIdx].trim() === '') lastTextIdx--;
+                let fillEnd = lastTextIdx;
+                while (fillEnd > 0 && lines[fillEnd - 1].trim() === '') fillEnd--;
+                if (fillEnd > firstPageEndIndex) firstPageEndIndex = fillEnd;
+            }
         }
         
         pages.push({
@@ -2067,6 +2079,17 @@ while (currentLineIndex < lines.length) {
         
         // ✅ Semplificato: stesso comportamento identico di iPad/Mac.
         pageEndIndex = reducedPageEndIndex;
+        
+        // ✅ FULLSCREEN: se il resto del testo entra nella pagina ma non insieme
+        // al piè di pagina, riempi la pagina fino in fondo e lascia all'ultima
+        // pagina solo l'ultima riga (invece di spostarne un blocco, con un buco).
+        if (isFullscreen && pageEndIndex < lines.length) {
+            let lastTextIdx = lines.length - 1;
+            while (lastTextIdx > currentLineIndex && lines[lastTextIdx].trim() === '') lastTextIdx--;
+            let fillEnd = lastTextIdx;
+            while (fillEnd > currentLineIndex && lines[fillEnd - 1].trim() === '') fillEnd--;
+            if (fillEnd > pageEndIndex) pageEndIndex = fillEnd;
+        }
     }
     
     // Forza almeno una riga se non è riuscito ad aggiungerne
