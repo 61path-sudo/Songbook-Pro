@@ -7702,9 +7702,9 @@ function refreshDetailsLineOnly(songId) {
         if (rhythmic) parts.push(`<span style="color: #27ae60;">${rhythmic}</span>`);
         if (key) parts.push(`<span style="color: #c0392b;">${key}</span>`);
         if (tempo) parts.push(`<span style="color: #2980b9;">${tempo}</span>`);
-        leftHtml = `<span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer;">${parts.join(' <span style="color: black;">|</span> ')}</span>`;
+        leftHtml = `<span>${parts.join(' <span style="color: black;">|</span> ')}</span>`;
     } else {
-        leftHtml = `<span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer; color: #999;">[ Dettagli da aggiungere ]</span>`;
+        leftHtml = `<span style="color: #999;">[ Dettagli da aggiungere ]</span>`;
     }
     
     lineEl.style.fontSize = `${detailsFontSize}pt`;
@@ -7856,9 +7856,25 @@ function saveEditedDetails(songId) {
     refreshDetailsLineOnly(songId);
 }
 
-// ✅ Modifica del TESTO della canzone direttamente in Fullscreen (icona "T"
-// sulla prima pagina). Si modifica solo dopo aver premuto Salva; se si preme
-// Annulla dopo aver scritto qualcosa, si chiede conferma prima di scartare.
+// ✅ Modifica di DETTAGLI (ritmica, tonalità, BPM) e TESTO della canzone
+// direttamente in Fullscreen, con l'icona "T" sulla prima pagina. Si modifica
+// solo dopo aver premuto Salva; se si preme Annulla dopo aver cambiato
+// qualcosa, si chiede conferma prima di scartare.
+function parseSongNotes(song) {
+    const noteParts = song.notes ? song.notes.split('|').map(s => s.trim()) : [];
+    let rhythmic = '', key = '', tempo = '';
+    noteParts.forEach(part => {
+        if (part.includes('BPM')) {
+            tempo = part.replace(' BPM', '').trim();
+        } else if (part.length <= 6 && /^(DO|RE|MI|FA|SOL|LA|SI|[A-G])[#b]?[-m]?$/i.test(part)) {
+            key = part;
+        } else {
+            rhythmic = part;
+        }
+    });
+    return { rhythmic, key, tempo };
+}
+
 function showEditLyricsPopup(songId) {
     const song = songs.find(s => s.id === parseInt(songId));
     if (!song) return;
@@ -7866,7 +7882,10 @@ function showEditLyricsPopup(songId) {
     const existing = document.getElementById('editlyrics-popup');
     if (existing) existing.remove();
     
+    const det = parseSongNotes(song);
     const isMobile = window.innerWidth <= 768;
+    const inputStyle = `width: 100%; box-sizing: border-box; padding: ${isMobile ? 8 : 10}px; font-size: ${isMobile ? 13 : 14}pt; border: 1px solid #ddd; border-radius: 8px;`;
+    const labelStyle = `font-size: ${isMobile ? 10 : 11}pt; color: #666; display: block; margin-bottom: 3px;`;
     const popup = document.createElement('div');
     popup.id = 'editlyrics-popup';
     popup.style.cssText = `
@@ -7876,18 +7895,35 @@ function showEditLyricsPopup(songId) {
         ${isMobile ? 'padding-top: 12px; box-sizing: border-box;' : ''}
     `;
     popup.innerHTML = `
-        <div style="position: relative; background: white; border-radius: 12px; padding: ${isMobile ? 16 : 24}px; max-width: 700px; width: ${isMobile ? 94 : 88}%; box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
+        <div style="position: relative; background: white; border-radius: 12px; padding: ${isMobile ? 14 : 24}px; max-width: 700px; width: ${isMobile ? 94 : 88}%; box-shadow: 0 10px 40px rgba(0,0,0,0.3);">
             <div style="font-size: ${isMobile ? 14 : 17}pt; font-weight: 600; text-align: center;">"${searchEscapeHtml(song.title)}"</div>
             <div style="font-size: ${isMobile ? 11 : 13}pt; color: #666; text-align: center; margin-bottom: 10px;">${searchEscapeHtml(song.artist)}</div>
+            
+            <div style="margin-bottom: 8px;">
+                <label style="${labelStyle}">Ritmica</label>
+                <input type="text" id="editlyrics-rhythmic" value="${searchEscapeHtml(det.rhythmic).replace(/"/g, '&quot;')}" placeholder="es. 4/4, swing, shuffle..." style="${inputStyle}">
+            </div>
+            <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+                <div style="flex: 1;">
+                    <label style="${labelStyle}">Tonalità</label>
+                    <input type="text" id="editlyrics-key" value="${searchEscapeHtml(det.key).replace(/"/g, '&quot;')}" maxlength="6" placeholder="es. Re, Mi-" style="${inputStyle}">
+                </div>
+                <div style="flex: 1;">
+                    <label style="${labelStyle}">BPM</label>
+                    <input type="number" id="editlyrics-tempo" value="${searchEscapeHtml(det.tempo).replace(/"/g, '&quot;')}" min="40" max="240" placeholder="es. 120" style="${inputStyle}">
+                </div>
+            </div>
+            
+            <label style="${labelStyle}">Testo</label>
             <textarea id="editlyrics-textarea" spellcheck="false"
-                style="width: 100%; box-sizing: border-box; padding: 10px; font-size: ${isMobile ? 13 : 15}pt; line-height: 1.35; border: 1px solid #ddd; border-radius: 8px; font-family: inherit; resize: none; height: ${isMobile ? '42vh' : '55vh'};">${searchEscapeHtml(song.lyrics)}</textarea>
-            <div style="display: flex; gap: 12px; justify-content: center; margin-top: 14px;">
+                style="width: 100%; box-sizing: border-box; padding: 10px; font-size: ${isMobile ? 13 : 15}pt; line-height: 1.35; border: 1px solid #ddd; border-radius: 8px; font-family: inherit; resize: none; height: ${isMobile ? '30vh' : '42vh'};">${searchEscapeHtml(song.lyrics)}</textarea>
+            <div style="display: flex; gap: 12px; justify-content: center; margin-top: 12px;">
                 <button id="editlyrics-cancel" style="padding: 12px 22px; border: 1px solid #ddd; border-radius: 8px; font-size: 14pt; cursor: pointer; background: white;">Annulla</button>
                 <button id="editlyrics-save" style="padding: 12px 22px; border: none; border-radius: 8px; font-size: 14pt; cursor: pointer; background: #3498db; color: white; font-weight: 600;">Salva</button>
             </div>
             <div id="editlyrics-confirm" style="display: none; position: absolute; inset: 0; background: rgba(255,255,255,0.97); border-radius: 12px; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center;">
                 <div style="font-size: 15pt; font-weight: 600; margin-bottom: 8px;">Scartare le modifiche?</div>
-                <div style="font-size: 12pt; color: #666; margin-bottom: 18px;">Hai cambiato il testo e non l'hai salvato.</div>
+                <div style="font-size: 12pt; color: #666; margin-bottom: 18px;">Hai cambiato qualcosa e non l'hai salvato.</div>
                 <div style="display: flex; gap: 12px;">
                     <button id="editlyrics-keep" style="padding: 12px 20px; border: 1px solid #ddd; border-radius: 8px; font-size: 14pt; cursor: pointer; background: white;">Continua a scrivere</button>
                     <button id="editlyrics-discard" style="padding: 12px 20px; border: none; border-radius: 8px; font-size: 14pt; cursor: pointer; background: #e74c3c; color: white; font-weight: 600;">Scarta</button>
@@ -7897,12 +7933,16 @@ function showEditLyricsPopup(songId) {
     `;
     document.body.appendChild(popup);
     
+    const fRhythmic = document.getElementById('editlyrics-rhythmic');
+    const fKey = document.getElementById('editlyrics-key');
+    const fTempo = document.getElementById('editlyrics-tempo');
     const textarea = document.getElementById('editlyrics-textarea');
-    const original = textarea.value;
+    const snapshot = () => [fRhythmic.value, fKey.value, fTempo.value, textarea.value].join('\u0001');
+    const original = snapshot();
     const close = () => popup.remove();
     
     document.getElementById('editlyrics-cancel').addEventListener('click', () => {
-        if (textarea.value !== original) {
+        if (snapshot() !== original) {
             document.getElementById('editlyrics-confirm').style.display = 'flex';
         } else {
             close();
@@ -7914,29 +7954,40 @@ function showEditLyricsPopup(songId) {
     });
     document.getElementById('editlyrics-discard').addEventListener('click', close);
     document.getElementById('editlyrics-save').addEventListener('click', () => {
-        saveEditedLyrics(song.id, textarea.value, original);
+        saveEditedSongFromPopup(song.id);
     });
 }
 
-function saveEditedLyrics(songId, newText, originalText) {
+function saveEditedSongFromPopup(songId) {
     const song = songs.find(s => s.id === parseInt(songId));
     if (!song) return;
     
-    const cleaned = newText.replace(/\s+$/, '');
+    const rhythmic = document.getElementById('editlyrics-rhythmic').value.trim();
+    const key = document.getElementById('editlyrics-key').value.trim();
+    const tempo = document.getElementById('editlyrics-tempo').value.trim();
+    const cleaned = document.getElementById('editlyrics-textarea').value.replace(/\s+$/, '');
+    
     if (!cleaned.trim()) {
         alert('Il testo non può essere vuoto.');
         return;
     }
     
+    const notesList = [];
+    if (rhythmic) notesList.push(rhythmic);
+    if (key) notesList.push(key);
+    if (tempo) notesList.push(tempo + ' BPM');
+    const newNotes = notesList.join(' | ');
+    
     const popup = document.getElementById('editlyrics-popup');
     
     // Nessuna modifica: chiudi e basta
-    if (newText === originalText || cleaned === song.lyrics) {
+    if (cleaned === song.lyrics && newNotes === (song.notes || '')) {
         if (popup) popup.remove();
         return;
     }
     
     song.lyrics = cleaned;
+    song.notes = newNotes;
     saveData();
     if (syncEnabled && currentUser) {
         saveToFirebaseImmediate();
@@ -8083,7 +8134,7 @@ function generateSongPagesForBook(song) {
         const noteStyle = hasNote ? '' : 'filter: grayscale(100%); opacity: 0.5;';
         
         notesHtml = `<div id="details-line-${song.id}" style="font-size: ${detailsFontSize}pt; margin-top: 2px; margin-bottom: 2px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: ${detailsGap}px; white-space: nowrap;">
-            <span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer;">${parts.join(' <span style="color: black;">|</span> ')}</span>
+            <span>${parts.join(' <span style="color: black;">|</span> ')}</span>
             <span id="star-btn-${song.id}" data-action="star" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${starStyle} line-height: 1;">${starIcon}</span>
             <span id="note-btn-${song.id}" data-action="perfnote" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${noteStyle} line-height: 1;">${noteIcon}</span>
             <span data-action="audio" style="cursor: pointer; font-size: ${detailsIconSize}pt; line-height: 1;">🎵</span>
@@ -8097,7 +8148,7 @@ function generateSongPagesForBook(song) {
         const noteStyle = hasNote ? '' : 'filter: grayscale(100%); opacity: 0.5;';
         
         notesHtml = `<div id="details-line-${song.id}" style="font-size: ${detailsFontSize}pt; margin-top: 2px; margin-bottom: 2px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: ${detailsGap}px; white-space: nowrap;">
-            <span data-action="editdetails" data-song-id="${song.id}" style="cursor: pointer; color: #999;">[ Dettagli da aggiungere ]</span>
+            <span style="color: #999;">[ Dettagli da aggiungere ]</span>
             <span id="star-btn-${song.id}" data-action="star" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${starStyle} line-height: 1;">${starIcon}</span>
             <span id="note-btn-${song.id}" data-action="perfnote" data-song-id="${song.id}" style="cursor: pointer; font-size: ${detailsIconSize}pt; ${noteStyle} line-height: 1;">${noteIcon}</span>
             <span data-action="audio" style="cursor: pointer; font-size: ${detailsIconSize}pt; line-height: 1;">🎵</span>
