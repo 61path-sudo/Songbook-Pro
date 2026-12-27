@@ -1988,9 +1988,29 @@ function getLineHeight(text) {
         // "middlePageHeight meno lastPageHeight", quindi cambiare l'uno per
         // le pagine intermedie alterava senza volerlo anche questo calcolo
         // per la prima pagina. Ora i due aggiustamenti non si toccano più.
-        if (firstPageEndIndex >= lines.length) {
-            const footerSpaceFixed = (window.innerWidth <= 768) ? 40 : (format === 'A5' ? 40 : 10); // riserva piè di pagina per canzoni di UNA pagina. iPhone 40; iPad/Mac/PDF: A5 40, A4 30 (indipendente da middle/last)
-            const firstLastPageHeight = firstPageHeight - footerSpaceFixed;
+        // ✅ ALTEZZA MASSIMA DEL TESTO per una canzone di UNA SOLA pagina (testo
+        // + piè di pagina). È un valore a sé, indipendente da firstPageHeight:
+        // così si può tarare da solo. Se il testo intero sta in questa altezza,
+        // la canzone resta su una pagina sola.
+        //   iPhone: firstPageHeight - 40
+        //   iPad Fullscreen A4: 840   <-- QUESTO è il numero da ritoccare
+        //   altri casi (A5, PDF...): firstPageHeight meno 40 (A5) o 30 (A4)
+        let singlePageHeight;
+        if (window.innerWidth <= 768) {
+            singlePageHeight = firstPageHeight - 40;
+        } else if (isFullscreen && format !== 'A5') {
+            singlePageHeight = 840;
+        } else {
+            singlePageHeight = firstPageHeight - (format === 'A5' ? 40 : 30);
+        }
+        let singleTotalHeight = 0;
+        for (let i = 0; i < lines.length; i++) {
+            singleTotalHeight += getLineHeight(lines[i]);
+        }
+        if (singleTotalHeight <= singlePageHeight) {
+            firstPageEndIndex = lines.length;  // sta tutta in una pagina, piè di pagina compreso
+        } else if (firstPageEndIndex >= lines.length) {
+            const firstLastPageHeight = singlePageHeight;
             const fullBudgetEndIndex = firstPageEndIndex;
             let reducedHeightUsed = 0;
             let reducedEndIndex = 0;
