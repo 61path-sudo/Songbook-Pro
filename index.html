@@ -2007,7 +2007,6 @@ function getLineHeight(text) {
         for (let i = 0; i < lines.length; i++) {
             singleTotalHeight += getLineHeight(lines[i]);
         }
-        window.__paginationDebug = { total: Math.round(singleTotalHeight), single: singlePageHeight, first: firstPageHeight, lines: lines.length };
         if (singleTotalHeight <= singlePageHeight) {
             firstPageEndIndex = lines.length;  // sta tutta in una pagina, piè di pagina compreso
         } else if (firstPageEndIndex >= lines.length) {
@@ -2133,7 +2132,6 @@ while (currentLineIndex < lines.length) {
     // Rimuovi il div di test
     document.body.removeChild(testDiv);
     
-    pages.debugInfo = window.__paginationDebug;
     return pages;
 }
 
@@ -8021,7 +8019,6 @@ const pagination = calculateSongPagination(song, pageFormat, false, true);
             content = `
                 <div style="position: relative; text-align: center; margin-bottom: 25px; ${headerMinHeight ? `min-height: ${headerMinHeight}px; display: flex; flex-direction: column; justify-content: center;` : ''}">
                     ${tIconHtml}
-                    ${pagination.debugInfo ? `<span style="position:absolute; top:0; left:0; font-size:9pt; color:#c00; font-family:monospace;">DEBUG testo=${pagination.debugInfo.total} limite=${pagination.debugInfo.single} righe=${pagination.debugInfo.lines}</span>` : ''}
                     <div style="font-size: ${titleFontSize}pt; font-weight: bold; margin-bottom: 2px; ${isMobileSongPage ? 'white-space: nowrap;' : ''}">"${titleDisplay}"</div>
                     <div style="font-size: ${isMobileSongPage ? 12 : 13}pt; margin-bottom: 2px;">(${song.artist.toUpperCase()})</div>
                     ${notesHtml}
